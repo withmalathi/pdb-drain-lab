@@ -1,0 +1,22 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": [
+        "eks:DescribeCluster",
+        "eks:ListNodegroups",
+        "eks:DeleteCluster"
+      ],
+      "Resource": "arn:aws:eks:us-west-2:430986758686:cluster/pdb-drain-lab"
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "eks:DescribeNodegroup",
+        "eks:DeleteNodegroup"
+      ],
+      "Resource": "arn:aws:eks:us-west-2:430986758686:nodegroup/pdb-drain-lab/pdb-drain-workers/*"
+    }
+  ]
+}

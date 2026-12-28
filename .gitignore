@@ -1,0 +1,14 @@
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+.aws/
+.kube/
+kubeconfig
+*.pem
+*.key
+
+# Logs and temporary files
+*.log
+*.tmp
+.DS_Store

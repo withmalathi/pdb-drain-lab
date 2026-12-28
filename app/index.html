@@ -1,0 +1,69 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kubernetes PDB Demo</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f3f6fb;
+      margin: 0;
+      padding: 40px 20px;
+      color: #24364b;
+    }
+    .card {
+      max-width: 520px;
+      margin: auto;
+      background: white;
+      padding: 28px;
+      border-radius: 12px;
+      box-shadow: 0 4px 18px #00000012;
+    }
+    .status {
+      color: #15803d;
+      font-weight: bold;
+    }
+    .pod {
+      background: #eef4ff;
+      padding: 14px;
+      border-radius: 8px;
+      overflow-wrap: anywhere;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Kubernetes PDB Demo</h1>
+    <p class="status">Application is running</p>
+
+    <h2>Which Pod is serving this page?</h2>
+    <div class="pod">
+      <strong>Pod name:</strong>
+      <p id="pod-name">Checking...</p>
+    </div>
+
+    <p>
+      This page is being served by one replica of our
+      Kubernetes Deployment.
+    </p>
+    <p>
+      During node maintenance, Kubernetes may evict this Pod
+      and create a replacement.
+    </p>
+  </div>
+
+  <script>
+    fetch("/pod-info")
+      .then(response => response.text())
+      .then(name => {
+        document.getElementById("pod-name").textContent = name;
+      })
+      .catch(() => {
+        document.getElementById("pod-name").textContent =
+          "Pod information unavailable";
+      });
+  </script>
+</body>
+</html>
