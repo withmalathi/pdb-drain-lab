@@ -417,6 +417,40 @@ Before creating the final Deployment, let's understand the two versions of the D
 
 The file `before-html-nginx-deployment.yaml` contains the basic NGINX Deployment.
 
+```bash
+cat before-html-nginx-deployment.yaml
+```
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nginx-demo
+  namespace: pdb-demo
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: nginx-demo
+  template:
+    metadata:
+      labels:
+        app: nginx-demo
+    spec:
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: nginx-demo
+              topologyKey: kubernetes.io/hostname
+      containers:
+        - name: nginx
+          image: nginx:1.27-alpine
+          ports:
+            - containerPort: 80
+```          
+
 It creates two NGINX replicas using the image:
 
 ```yaml
