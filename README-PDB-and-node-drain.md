@@ -262,24 +262,41 @@ Then we will change it to `maxUnavailable: 1` and try again.
 
 ## 4. Check Your Kubernetes Context
 
-Before running any commands, confirm that `kubectl` is connected to the intended EKS cluster.
+Before running any Kubernetes commands, confirm that `kubectl` is connected to the intended Amazon EKS cluster.
 
-Check the current context:
+**Check the current context:**
 
 ```bash
 kubectl config current-context
 ```
 
-Check cluster information:
+Expected output:
+
+```text
+arn:aws:eks:us-west-2:<AWS-ACCOUNT-ID>:cluster/pdb-drain-lab
+```
+
+This confirms that your current Kubernetes context points to the `pdb-drain-lab` EKS cluster in the `us-west-2` region.
+
+**Check cluster information:**
 
 ```bash
 kubectl cluster-info
 ```
 
-We should confirm that the current context points to our intended EKS cluster:
+<img width="1425" height="162" alt="image" src="https://github.com/user-attachments/assets/be3b1b03-6d02-404e-bb16-8d44585988ca" />
 
-- Cluster: `pdb-drain-lab`
-- Region: `us-west-2`
+The output should show that the Kubernetes control plane is running and that CoreDNS is accessible.
+
+For this lab, verify that your context points to the following cluster:
+
+- **Cluster:** `pdb-drain-lab`
+- **AWS Region:** `us-west-2`
+
+**Important:** Always check your Kubernetes context before running commands, especially when working with multiple clusters. This helps prevent accidentally creating, modifying or deleting resources in the wrong cluster.
+
+
+
 
 ## 5. Verify EKS Cluster Health Before Starting the Lab
 
