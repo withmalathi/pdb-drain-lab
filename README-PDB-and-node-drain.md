@@ -684,9 +684,15 @@ We want to verify that both Pods can independently serve our custom application 
 
 ```bash
 kubectl get pods -o wide
+
+NAME                          READY   STATUS    RESTARTS   AGE   IP             NODE                                          NOMINATED NODE   READINESS GATES
+nginx-demo-67bb678998-5tgtx   1/1     Running   0          12m   172.31.45.93   ip-172-31-34-239.us-west-2.compute.internal   <none>           <none>
+nginx-demo-67bb678998-7jdll   1/1     Running   0          12m   172.31.20.6    ip-172-31-28-66.us-west-2.compute.internal    <none>           <none>
 ```
 
 Note the names of both Running Pods.
+
+![Pods](screenshots/part-2-pdb/7-pods.png)
 
 **Step 2: Start port-forwarding to the first Pod**
 
@@ -697,7 +703,14 @@ kubectl port-forward -n pdb-demo \
   pod/<first-pod-name> 8081:80
 ```
 
+```bash
+kubectl port-forward -n pdb-demo \
+  pod/nginx-demo-67bb678998-5tgtx 8081:80
+```
+
 Keep this terminal running.
+
+
 
 **Step 3: Start port-forwarding to the second Pod**
 
@@ -708,29 +721,16 @@ kubectl port-forward -n pdb-demo \
   pod/<second-pod-name> 8082:80
 ```
 
+```bash
+kubectl port-forward -n pdb-demo \
+  pod/nginx-demo-67bb678998-7jdll 8082:80
+```
+
+
+
 Keep this terminal running too.
 
-**Step 4: Open both application pages**
-
-Open these addresses in your browser:
-
-First Pod:
-
-```text
-http://localhost:8081
-```
-
-Second Pod:
-
-```text
-http://localhost:8082
-```
-
-Both pages should display the Kubernetes PDB Demo application.
-
-Notice the Pod names displayed on each page. They should be different because each port-forward connects directly to a different Pod.
-
-**Step 5: Verify the Pod information from the terminal**
+**Step 4: Verify the Pod information from the terminal**
 
 You can also query the endpoint inside each Pod:
 
@@ -742,7 +742,39 @@ kubectl exec -n pdb-demo <second-pod-name> -- \
   wget -qO- http://127.0.0.1/pod-info
 ```
 
+```bash
+kubectl exec -n pdb-demo nginx-demo-67bb678998-5tgtx -- \
+  wget -qO- http://127.0.0.1/pod-info
+
+kubectl exec -n pdb-demo nginx-demo-67bb678998-7jdll -- \
+  wget -qO- http://127.0.0.1/pod-info
+```
+
 Each command returns the hostname of its respective Pod.
+
+**Step 5: Open both application pages**
+
+Open these addresses in your browser:
+
+First Pod:
+
+```text
+http://localhost:8081
+```
+
+![Port Forwarding 8081](screenshots/part-2-pdb/8-port%20forwarding%208081.png)
+
+Second Pod:
+
+```text
+http://localhost:8082
+```
+
+![Port Forwarding 8082](screenshots/part-2-pdb/8-port%20forwarding%208082.png)
+
+Both pages should display the Kubernetes PDB Demo application.
+
+Notice the Pod names displayed on each page. They should be different because each port-forward connects directly to a different Pod.
 
 **Important:** These are direct Pod port-forwards, not load-balanced connections through a Kubernetes Service. Each local port connects to one specific Pod. If that Pod is evicted during node maintenance, its port-forward connection can stop working.
 
@@ -765,6 +797,8 @@ Inspect the Deployment:
 ```bash
 kubectl describe deployment nginx-demo
 ```
+
+![Verify the Deployment and Pods](screenshots/part-2-pdb/9-Verify%20the%20Deployment%20and%20Pods.png)
 
 At this stage, we should have:
 
