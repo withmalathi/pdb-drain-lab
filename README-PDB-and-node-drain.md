@@ -1599,6 +1599,8 @@ Confirm that the output contains:
 namespace: default
 ```
 
+![Cleanup](screenshots/part-2-pdb/21-Cleanup%20.png)
+
 This prevents future Kubernetes commands from accidentally targeting the deleted `pdb-demo` namespace.
 
 **Important:** This cleanup removes only the Kubernetes application resources. The EKS cluster and managed worker nodes remain running.
