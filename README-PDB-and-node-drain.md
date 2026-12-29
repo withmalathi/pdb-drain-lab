@@ -4,7 +4,7 @@
 
 What happens when a Kubernetes worker node needs maintenance, but an application running on that node must remain available?
 
-Kubernetes provides a mechanism called **PodDisruptionBudget (PDB)** to help protect applications during voluntary disruptions.
+Kubernetes provides a mechanism called **PodDisruptionBudget (PDB)** to help protect applications during supported voluntary disruptions.
 
 In this hands-on lab, we use Amazon EKS to understand:
 
@@ -13,12 +13,12 @@ In this hands-on lab, we use Amazon EKS to understand:
 - How `kubectl cordon` and `kubectl drain` work.
 - How a PDB protects application Pods during node maintenance.
 - Why a replacement Pod can remain Pending even after an eviction is permitted.
-- How pod anti-affinity affects scheduling.
+- How Pod anti-affinity affects scheduling.
 - How to recover the application by uncordoning a worker node.
 
-We will use the actual issue encountered during this lab to understand the relationship between PDB, node maintenance, and Kubernetes scheduling.
+We will use an actual scheduling problem encountered during this lab to understand the relationship between PDB, node maintenance and Kubernetes scheduling.
 
-
+---
 
 ## Visualising What Happens During a Node Drain
 
@@ -31,17 +31,17 @@ Imagine two worker nodes. Each node is running one copy of our NGINX application
 Both worker nodes are healthy, and both NGINX Pods are running.
 
 ```text
-       KUBERNETES CLUSTER
+              KUBERNETES CLUSTER
 
-  Worker Node 1          Worker Node 2
-  +-------------+        +-------------+
-  |             |        |             |
-  |  NGINX Pod  |        |  NGINX Pod  |
-  |   Running   |        |   Running   |
-  |             |        |             |
-  +-------------+        +-------------+
+   Worker Node 1              Worker Node 2
+   +-------------+            +-------------+
+   |             |            |             |
+   |  NGINX Pod  |            |  NGINX Pod  |
+   |   Running   |            |   Running   |
+   |             |            |             |
+   +-------------+            +-------------+
 
-       2 healthy application Pods
+          2 healthy application Pods
 ```
 
 ### 2. During the drain
@@ -50,26 +50,26 @@ We ask Kubernetes to safely remove workloads from Worker Node 1.
 
 But our PodDisruptionBudget initially requires both Pods to remain available.
 
-The PDB blocks the eviction because removing one Pod would violate the availability requirement.
+Evicting either Pod would violate this requirement, so the PDB blocks the eviction.
 
 ```text
-       KUBERNETES CLUSTER
+              KUBERNETES CLUSTER
 
-  Worker Node 1          Worker Node 2
-  +-------------+        +-------------+
-  |  CORDONED   |        |             |
-  |             |        |  NGINX Pod  |
-  |  NGINX Pod  |        |   Running   |
-  |  Still      |        |             |
-  |  Running    |        +-------------+
-  |             |
-  +-------------+
+   Worker Node 1              Worker Node 2
+   +-------------+            +-------------+
+   |  CORDONED   |            |             |
+   |             |            |  NGINX Pod  |
+   |  NGINX Pod  |            |   Running   |
+   |  Still      |            |             |
+   |  Running    |            +-------------+
+   |             |
+   +-------------+
 
-  Drain attempted
-       |
-       v
-  PDB blocks eviction
-  because minAvailable = 2
+       Drain attempted
+             |
+             v
+       PDB blocks eviction
+       minAvailable = 2
 ```
 
 Cordon prevents new Pods from being scheduled on that node. It does not stop existing Pods.
@@ -81,23 +81,26 @@ We change the PDB from `minAvailable: 2` to `maxUnavailable: 1`.
 Now Kubernetes is allowed to evict one Pod while respecting the updated disruption budget.
 
 ```text
-       KUBERNETES CLUSTER
+              KUBERNETES CLUSTER
 
-  Worker Node 1          Worker Node 2
-  +-------------+        +-------------+
-  |  CORDONED   |        |             |
-  |             |        |  NGINX Pod  |
-  |  Pod        |        |   Running   |
-  |  EVICTED    |        |             |
-  |             |        +-------------+
-  +-------------+
+   Worker Node 1              Worker Node 2
+   +-------------+            +-------------+
+   |  CORDONED   |            |             |
+   |             |            |  NGINX Pod  |
+   |  Pod        |            |   Running   |
+   |  EVICTED    |            |             |
+   |             |            +-------------+
+   +-------------+
 
-  Replacement Pod requested
+       Replacement Pod requested
 ```
 
 However, allowing eviction does not guarantee that a replacement Pod can be scheduled.
 
-In our lab, required Pod anti-affinity prevented the replacement from running on the remaining worker node. The original node was still cordoned.
+In our lab:
+
+- Required Pod anti-affinity prevented the replacement from running on the remaining worker node.
+- The original worker node was still cordoned.
 
 The replacement Pod therefore remained Pending.
 
@@ -105,28 +108,28 @@ The replacement Pod therefore remained Pending.
 
 We make Worker Node 1 schedulable again.
 
-The scheduler can now place the replacement Pod there.
+The scheduler can now consider it when placing the replacement Pod.
 
 ```text
-       KUBERNETES CLUSTER
+              KUBERNETES CLUSTER
 
-  Worker Node 1          Worker Node 2
-  +-------------+        +-------------+
-  |             |        |             |
-  | Replacement |        | Original    |
-  | NGINX Pod   |        | NGINX Pod    |
-  |  Running    |        |  Running     |
-  |             |        |             |
-  +-------------+        +-------------+
+   Worker Node 1              Worker Node 2
+   +-------------+            +-------------+
+   |             |            |             |
+   | Replacement |            | Original    |
+   | NGINX Pod   |            | NGINX Pod   |
+   |  Running    |            |  Running    |
+   |             |            |             |
+   +-------------+            +-------------+
 
-       2 healthy application Pods
+          2 healthy application Pods
 ```
 
 ### What should we understand from this experiment?
 
 | Stage | What happened | Why it happened |
 |---|---|---|
-| Before drain | Both Pods were Running | Both worker nodes had application capacity |
+| Before drain | Both Pods were Running | Both worker nodes had an application Pod |
 | First drain attempt | Eviction was blocked | PDB required both Pods to remain available |
 | PDB changed | Eviction was permitted | `maxUnavailable: 1` allowed one disruption |
 | Replacement created | Pod remained Pending | Anti-affinity and the cordoned node prevented scheduling |
@@ -134,13 +137,15 @@ The scheduler can now place the replacement Pod there.
 
 **Three things to remember:**
 
-1. A PDB controls whether a voluntary disruption is allowed.
+1. A PDB controls whether a supported voluntary disruption is allowed.
 2. The scheduler decides where a replacement Pod can run.
 3. Uncordoning makes a node schedulable; it does not directly move or start a Pod.
 
 This is the difference between allowing a Pod to be evicted and successfully running its replacement.
 
-## Lab architecture
+---
+
+## Lab Architecture
 
 We already created the Amazon EKS infrastructure in Guide 1.
 
@@ -159,14 +164,15 @@ This guide does not recreate the EKS cluster. It uses the existing cluster and i
 | Pod label | `app: nginx` |
 | PDB | `nginx-pdb` |
 
-The Deployment uses required pod anti-affinity based on the worker node hostname. This means the two application Pods must run on different worker nodes.
+The Deployment uses required Pod anti-affinity based on the Kubernetes worker node hostname.
 
+This means the two application Pods must run on different worker nodes.
 
 ---
 
-## Part 1: Understand the problem before using commands
+# Part 1: Understand the Problem Before Using Commands
 
-### 1. What is a PodDisruptionBudget?
+## 1. What is a PodDisruptionBudget?
 
 Imagine an application has two running copies:
 
@@ -179,29 +185,43 @@ Suppose an administrator needs to maintain a worker node. If Kubernetes removes 
 
 A **PodDisruptionBudget (PDB)** defines how many application Pods must remain available, or how many may be unavailable, during supported voluntary disruptions.
 
-A PDB is not a Deployment replica setting. It does not create additional Pods or guarantee that a replacement Pod can be scheduled.
+A PDB is not a Deployment replica setting.
 
-### 2. Voluntary and involuntary disruptions
+It does not create additional Pods or guarantee that a replacement Pod can be scheduled.
 
-**Voluntary disruption**
+Think of a PDB as an availability rule:
 
-An action initiated by an administrator or automation, such as:
+**Before Kubernetes voluntarily removes a protected Pod, it checks whether that removal is allowed by the budget.**
+
+## 2. Voluntary and Involuntary Disruptions
+
+### Voluntary disruption
+
+A voluntary disruption is initiated by an administrator or automation.
+
+Examples include:
 
 - Draining a worker node.
-- Performing node maintenance.
-- Moving workloads during planned maintenance.
+- Performing planned node maintenance.
+- Moving workloads during maintenance.
 
-**Involuntary disruption**
+### Involuntary disruption
 
-An unexpected event, such as:
+An involuntary disruption is caused by an unexpected event.
 
-- A hardware failure.
+Examples include:
+
+- Hardware failure.
 - A sudden node crash.
 - A power failure.
 
-A PDB primarily controls supported voluntary eviction operations. It cannot prevent every involuntary disruption.
+A PDB primarily controls supported voluntary eviction operations.
 
-### 3. What is the difference between minAvailable and maxUnavailable?
+It cannot prevent every involuntary disruption. For example, it cannot keep a Pod running if its worker node suddenly loses power.
+
+## 3. What is the Difference Between minAvailable and maxUnavailable?
+
+These are two ways to express a PodDisruptionBudget.
 
 `minAvailable` specifies the minimum number of healthy Pods that must remain available.
 
@@ -210,25 +230,31 @@ A PDB primarily controls supported voluntary eviction operations. It cannot prev
 For our two-replica application:
 
 | Setting | Meaning | Allowed disruption initially |
-|---|---|---|
+|---|---|---:|
 | `minAvailable: 2` | Both Pods must remain available | 0 |
 | `maxUnavailable: 1` | One Pod may be unavailable | 1 |
 
 These are alternative ways to express the budget. Do not configure both in the same PDB.
 
+We will first use `minAvailable: 2` and observe what happens when we try to drain a worker node.
+
+Then we will change it to `maxUnavailable: 1` and try again.
+
 ---
 
-## Part 2: Connect to the existing EKS cluster
+# Part 2: Connect to the Existing EKS Cluster
 
-### 4. Check your Kubernetes context
+## 4. Check Your Kubernetes Context
 
 Before running any commands, confirm that `kubectl` is connected to the intended EKS cluster.
+
+Check the current context:
 
 ```bash
 kubectl config current-context
 ```
 
-Check the cluster information:
+Check cluster information:
 
 ```bash
 kubectl cluster-info
@@ -254,7 +280,7 @@ We need to make sure we are working with the intended cluster and that its worke
 
 ![Check your Kubernetes context](screenshots/part-2-pdb/1-check-your-kubernetes-context.png)
 
-### 5. Verify the worker nodes
+## 5. Verify the Worker Nodes
 
 List the nodes:
 
@@ -268,15 +294,17 @@ Check their conditions:
 kubectl describe nodes
 ```
 
-We need two worker nodes because the application uses required pod anti-affinity. Each application replica must be scheduled on a different hostname.
+We need two worker nodes because the application uses required Pod anti-affinity.
+
+Each application replica must be scheduled on a different hostname.
 
 ![Check your worker nodes](screenshots/part-2-pdb/2-check-your-nodes.png)
 
 ---
 
-## Part 3: Create the application
+# Part 3: Create the Application
 
-### 6. Create a dedicated namespace
+## 6. Create a Dedicated Namespace
 
 A namespace provides logical separation for Kubernetes resources.
 
@@ -308,7 +336,7 @@ We use this namespace to keep the application and PDB resources for this lab sep
 
 ![Create a dedicated namespace](screenshots/part-2-pdb/8-7-7-create-a-dedicated-namespace.png)
 
-### 7. Understand the Deployment configuration
+## 7. Understand the Deployment Configuration
 
 We need two replicas of an NGINX application.
 
@@ -317,7 +345,7 @@ The important configuration is:
 - `replicas: 2` requests two Pods.
 - `app: nginx` identifies the application Pods.
 - `nginx:1.27-alpine` is the container image.
-- Required pod anti-affinity prevents the two matching Pods from sharing the same hostname.
+- Required Pod anti-affinity prevents the two matching Pods from sharing the same hostname.
 
 Create `nginx-deployment.yaml`:
 
@@ -356,13 +384,13 @@ spec:
 
 Let's understand the anti-affinity rule before applying it.
 
-**What does `requiredDuringSchedulingIgnoredDuringExecution` mean?**
+### What does requiredDuringSchedulingIgnoredDuringExecution mean?
 
 - `required`: Kubernetes must follow this rule when scheduling the Pod.
 - `DuringScheduling`: The rule is evaluated when Kubernetes selects a node for the Pod.
 - `IgnoredDuringExecution`: Kubernetes does not evict an already-running Pod just because the rule becomes violated later.
 
-**What does `topologyKey: kubernetes.io/hostname` mean?**
+### What does topologyKey: kubernetes.io/hostname mean?
 
 Kubernetes evaluates the rule using the worker node hostname.
 
@@ -392,7 +420,7 @@ Two NGINX Pods should reach `Running`, with one Pod on each worker node.
 
 ![Apply the application and check the Pods](screenshots/part-2-pdb/9-2-apply-application-and-get-pod.png)
 
-### 8. Verify the application
+## 8. Verify the Application
 
 Check the Deployment:
 
@@ -416,11 +444,11 @@ At this stage, both replicas should be healthy and running on separate worker no
 
 ---
 
-## Part 4: Create the PodDisruptionBudget
+# Part 4: Create the PodDisruptionBudget
 
-### 9. Create a PDB with minAvailable: 2
+## 9. Create a PDB with minAvailable: 2
 
-Now that our application is running with two replicas, we can create a PDB to protect them during voluntary disruptions.
+Now that our application is running with two replicas, we can create a PDB to protect them during supported voluntary disruptions.
 
 Create `nginx-pdb.yaml`:
 
@@ -445,7 +473,9 @@ selector:
     app: nginx
 ```
 
-This tells the PDB which Pods it should protect. It matches the labels defined in our Deployment.
+This tells the PDB which Pods it should protect.
+
+It matches the labels defined in our Deployment.
 
 Apply the PDB:
 
@@ -465,25 +495,34 @@ Inspect the PDB:
 kubectl describe pdb nginx-pdb
 ```
 
-**Understand the result**
+### Understand the Result
 
 We have two healthy Pods and `minAvailable: 2`.
 
 Therefore, Kubernetes cannot voluntarily evict either Pod through a PDB-protected eviction while both are the only two healthy replicas.
 
-The PDB protects the application's availability by preventing an eviction that would take the number of available Pods below the configured budget.
+The PDB protects the application's availability by preventing an eviction that would take the number of available Pods below the configured minimum.
+
+Pay attention to these fields in the output:
+
+- `Allowed disruptions`
+- `Current`
+- `Desired`
+- `Expected Pods`
+
+With both Pods available and a minimum of two required, the allowed disruptions should be zero.
 
 ![Create the PodDisruptionBudget](screenshots/part-2-pdb/9-3-create-a-poddisruptionbudget.png)
 
 ---
 
-## Part 5: Cordon and drain a worker node
+# Part 5: Cordon and Drain a Worker Node
 
-### 10. Understand cordon and drain
+## 10. Understand Cordon and Drain
 
 These two commands are related, but they do different jobs.
 
-**Cordon**
+### Cordon
 
 ```bash
 kubectl cordon <node-name>
@@ -497,7 +536,7 @@ This means:
 - Existing Pods continue running.
 - Cordon does not evict or delete existing Pods.
 
-**Drain**
+### Drain
 
 ```bash
 kubectl drain <node-name> --ignore-daemonsets --delete-emptydir-data
@@ -505,7 +544,7 @@ kubectl drain <node-name> --ignore-daemonsets --delete-emptydir-data
 
 Drain evicts eligible Pods from a node so that it can be maintained.
 
-Drain uses the eviction mechanism and respects PDBs when those protections apply.
+For supported workloads, drain uses the Kubernetes eviction mechanism, which checks applicable PodDisruptionBudgets.
 
 Understand the two options:
 
@@ -514,7 +553,7 @@ Understand the two options:
 
 Do not use these options blindly on production workloads. Check workload and storage requirements first.
 
-### 11. Cordon the first worker node
+## 11. Cordon the First Worker Node
 
 First, list the worker nodes:
 
@@ -549,7 +588,7 @@ Remember: cordon does not terminate existing Pods. It only prevents new Pods fro
 
 ![Cordon the first worker node and check the nodes](screenshots/part-2-pdb/9-4-cordon-the-first-worker-node-and-get-nodes.png)
 
-### 12. Attempt to drain the cordoned node
+## 12. Attempt to Drain the Cordoned Node
 
 Now attempt to drain the same node:
 
@@ -557,7 +596,7 @@ Now attempt to drain the same node:
 kubectl drain "$NODE" --ignore-daemonsets --delete-emptydir-data
 ```
 
-**What happened in our lab?**
+### What Happened in Our Lab?
 
 The drain operation was blocked by the PDB because both application replicas were required to remain available.
 
@@ -567,7 +606,9 @@ Our PDB was configured with:
 minAvailable: 2
 ```
 
-There were only two healthy replicas. Evicting either one would reduce the available replicas below the required minimum.
+There were only two healthy replicas.
+
+Evicting either one would reduce the available replicas below the required minimum.
 
 Therefore, the allowed disruptions were zero.
 
@@ -577,7 +618,7 @@ The PDB prevented the voluntary eviction.
 
 ![Verify that the Pod is still protected](screenshots/part-2-pdb/9-6-verify-that-the-pod-is-still-protected.png)
 
-### 13. Verify the PDB status
+## 13. Verify the PDB Status
 
 Check the PDB:
 
@@ -600,13 +641,15 @@ Pay attention to:
 
 The important observation is that the PDB does not allow a disruption while both Pods must remain available.
 
-Also remember that the drain attempt did not automatically uncordon the node. The node remains cordoned until we explicitly uncordon it.
+Also remember that the drain attempt did not automatically uncordon the node.
+
+The node remains cordoned until we explicitly uncordon it.
 
 ---
 
-## Part 6: Change the PDB
+# Part 6: Change the PDB
 
-### 14. Replace minAvailable with maxUnavailable
+## 14. Replace minAvailable with maxUnavailable
 
 We now want to allow one Pod to be unavailable during maintenance.
 
@@ -625,7 +668,9 @@ spec:
       app: nginx
 ```
 
-We have replaced `minAvailable` with `maxUnavailable`. We are not configuring both fields.
+We have replaced `minAvailable` with `maxUnavailable`.
+
+We are not configuring both fields.
 
 Apply the updated configuration:
 
@@ -647,15 +692,17 @@ kubectl describe pdb nginx-pdb
 
 With two healthy replicas and `maxUnavailable: 1`, one disruption is now permitted.
 
-This does not mean Kubernetes has created another Pod. It only changes the disruption allowance.
+This does not mean Kubernetes has created another Pod.
+
+It only changes the disruption allowance.
 
 ![Change the PDB to maxUnavailable: 1](screenshots/part-2-pdb/9-7-change-the-pdb-to-maxunavailable-1.png)
 
 ---
 
-## Part 7: Retry the node drain
+# Part 7: Retry the Node Drain
 
-### 15. Retry draining the same node
+## 15. Retry Draining the Same Node
 
 The node is still cordoned from our earlier attempt.
 
@@ -671,7 +718,7 @@ The drain can proceed past the PDB protection that blocked the first attempt.
 
 ![Retry draining the same node](screenshots/part-2-pdb/9-8-retry-draining-the-same-node.png)
 
-### 16. Inspect the Pods and worker nodes
+## 16. Inspect the Pods and Worker Nodes
 
 Check the Pods:
 
@@ -687,14 +734,21 @@ kubectl get nodes
 
 The evicted Pod needs to be replaced because the Deployment still desires two replicas.
 
-The Deployment controller creates a replacement Pod, but that Pod may not be scheduled immediately.
+Here is what happens behind the scenes:
 
-**Why?**
+1. The drain operation evicts the original Pod.
+2. The Deployment controller notices that only one replica remains.
+3. The Deployment controller creates a replacement Pod.
+4. The scheduler tries to find a suitable worker node for the replacement.
+
+However, the replacement Pod may not be scheduled immediately.
+
+### Why?
 
 Look at the placement rules we configured earlier.
 
 - The remaining worker node already has the other NGINX Pod.
-- Required pod anti-affinity prevents the replacement from sharing that node.
+- Required Pod anti-affinity prevents the replacement from sharing that node.
 - The original worker node is still cordoned, so the scheduler cannot place the replacement there either.
 
 This is the key scheduling problem we wanted to observe.
@@ -705,9 +759,9 @@ The PDB allowed the eviction, but that does not guarantee that a replacement Pod
 
 ---
 
-## Part 8: Understand why the replacement Pod is Pending
+# Part 8: Understand Why the Replacement Pod Is Pending
 
-### 17. Find the replacement Pod
+## 17. Find the Replacement Pod
 
 List the Pods:
 
@@ -737,13 +791,13 @@ In our lab, the scheduler reported:
 
 Let's understand both reasons.
 
-**Reason 1: The remaining worker node**
+### Reason 1: The Remaining Worker Node
 
 The remaining node already hosts the other NGINX Pod.
 
-Our required pod anti-affinity rule prevents the replacement from being scheduled on the same hostname.
+Our required Pod anti-affinity rule prevents the replacement from being scheduled on the same hostname.
 
-**Reason 2: The drained worker node**
+### Reason 2: The Drained Worker Node
 
 The original worker node is still cordoned.
 
@@ -753,15 +807,15 @@ This explains why the replacement remains Pending.
 
 The PDB allowed the eviction, but the scheduler could not find a suitable node.
 
-This is an important distinction: **disruption permission and scheduling permission are not the same thing.**
+**Disruption permission and scheduling permission are not the same thing.**
 
 ![Find out why the replacement Pod is Pending](screenshots/part-2-pdb/9-10-find-out-why-the-replacement-is-pending.png)
 
 ---
 
-## Part 9: Recover the application
+# Part 9: Recover the Application
 
-### 18. Uncordon the drained worker node
+## 18. Uncordon the Drained Worker Node
 
 We want to make the original worker node schedulable again.
 
@@ -779,17 +833,19 @@ kubectl get nodes
 
 The node should return to `Ready` without `SchedulingDisabled`.
 
-**What does uncordon actually do?**
+### What Does Uncordon Actually Do?
 
 Uncordon makes a node eligible for new scheduling again.
 
-It does not directly start a Pending Pod or move existing Pods. The scheduler can now consider this node when placing the replacement Pod.
+It does not directly start a Pending Pod or move existing Pods.
+
+The scheduler can now consider this node when placing the replacement Pod.
 
 In our lab, the replacement can be scheduled on this node because it no longer conflicts with the other NGINX Pod's hostname.
 
 ![Uncordon the drained worker node](screenshots/part-2-pdb/9-11-uncordon-the-drained-node.png)
 
-### 19. Verify application recovery
+## 19. Verify Application Recovery
 
 Check the Pods:
 
@@ -826,9 +882,9 @@ Expected result:
 
 ---
 
-## Part 10: Important lessons from the lab
+# Part 10: Important Lessons from the Lab
 
-### 20. What did we learn?
+## 20. What Did We Learn?
 
 | Kubernetes feature | What it does |
 |---|---|
@@ -841,7 +897,7 @@ Expected result:
 | Pod anti-affinity | Controls where matching Pods can be scheduled |
 | `uncordon` | Makes a node schedulable again |
 
-### 21. The most important distinction
+## 21. The Most Important Distinction
 
 A PDB answers:
 
@@ -859,11 +915,13 @@ A successful node maintenance operation therefore requires us to understand both
 
 ---
 
-## Part 11: Cleanup of the Kubernetes lab resources
+# Part 11: Cleanup of the Kubernetes Lab Resources
 
-### 22. Delete the application resources
+## 22. Delete the Application Resources
 
-This section removes only the application resources created for this exercise. It does not delete the EKS cluster or its worker nodes.
+This section removes only the application resources created for this exercise.
+
+It does not delete the EKS cluster or its worker nodes.
 
 First, check the namespace:
 
@@ -889,6 +947,22 @@ Expected result:
 Error from server (NotFound): namespaces "pdb-demo" not found
 ```
 
+We previously changed the current kubectl context namespace to `pdb-demo`.
+
+After deleting that namespace, reset the current context namespace to `default`:
+
+```bash
+kubectl config set-context --current --namespace=default
+```
+
+Verify:
+
+```bash
+kubectl config view --minify
+```
+
+This prevents your current context from continuing to reference a namespace that no longer exists.
+
 The EKS infrastructure cleanup is covered separately in Guide 3.
 
 ---
@@ -899,11 +973,14 @@ In this lab, we created a two-replica NGINX application, protected it with a Pod
 
 Initially, `minAvailable: 2` prevented the eviction because both replicas were required to remain available.
 
-After changing the budget to `maxUnavailable: 1`, the eviction was permitted. However, the replacement Pod became Pending because required pod anti-affinity prevented it from running on the remaining worker node, while the original node was cordoned.
+After changing the budget to `maxUnavailable: 1`, the eviction was permitted.
+
+However, the replacement Pod became Pending because required Pod anti-affinity prevented it from running on the remaining worker node, while the original node was cordoned.
 
 Uncordoning the original node allowed the scheduler to place the replacement Pod and the application to recover.
 
-This is why understanding PDB alone is not enough. We also need to understand the Kubernetes scheduler, node conditions, and Pod placement rules.
+This is why understanding PDB alone is not enough.
 
-**Next guide:** EKS Cleanup — safely removing the managed node group, cluster, and lab-specific IAM resources.
+We also need to understand the Kubernetes scheduler, node conditions and Pod placement rules.
 
+**Next guide:** EKS Cleanup — safely removing the managed node group, cluster and lab-specific IAM resources.
