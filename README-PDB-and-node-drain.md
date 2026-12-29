@@ -284,6 +284,9 @@ kubectl cluster-info
 
 The output should show that the Kubernetes control plane is running and that CoreDNS is accessible.
 
+![Intended EKS cluster](screenshots/part-2-pdb/1-current%20context%20points%20to%20our%20intended%20EKS%20cluster.png)
+
+
 For this lab, verify that your context points to:
 
 - **Cluster:** `pdb-drain-lab`
@@ -333,6 +336,8 @@ kubectl get pdb -A
 This displays PDBs across all namespaces.
 
 You may see system PDBs in `kube-system`. These are separate from the application PDB we will create in this lab.
+
+![Verify EKS Cluster Health Before Starting the Lab](screenshots/part-2-pdb/2-Verify%20EKS%20Cluster%20Health%20Before%20Starting%20the%20Lab.png)
 
 **Why are we checking all these resources?**
 
