@@ -992,6 +992,16 @@ kubectl get nodes
 kubectl get pods -o wide
 ```
 
+Example output:
+```text
+
+kubectl get nodes
+
+NAME                                          STATUS   ROLES    AGE   VERSION
+ip-172-31-28-66.us-west-2.compute.internal    Ready    <none>   11h   v1.37.4-eks-8332631
+ip-172-31-34-239.us-west-2.compute.internal   Ready    <none>   11h   v1.37.4-eks-8332631
+```
+
 Look at the `NODE` column in the Pod output. Each NGINX Pod should be running on a different worker node.
 
 Choose one of the worker nodes that currently hosts an NGINX Pod.
@@ -1021,19 +1031,78 @@ The selected node should show `SchedulingDisabled`.
 
 Remember: cordon does not terminate existing Pods. It only prevents new Pods from being scheduled on that node.
 
-![Cordon the first worker node and check the nodes](screenshots/part-2-pdb/9-4-cordon-the-first-worker-node-and-get-nodes.png)
+![Cordon Nodes](screenshots/part-2-pdb/11-cordon%20nodes.png)
 
 ## Attempt to Drain the Cordoned Node
 
 Now attempt to drain the same node:
 
 ```bash
-kubectl drain "$NODE" --ignore-daemonsets --delete-emptydir-data
+kubectl drain "$NODE" \
+  --ignore-daemonsets \
+  --delete-emptydir-data \
+  --timeout=30s
+```
+Example output:
+```text
+node/ip-172-31-34-239.us-west-2.compute.internal already cordoned
+Warning: ignoring DaemonSet-managed Pods: kube-system/aws-node-mgspt, kube-system/kube-proxy-jkm9b
+evicting pod pdb-demo/nginx-demo-67bb678998-5tgtx
+error when evicting pods/"nginx-demo-67bb678998-5tgtx" -n "pdb-demo" (will retry after 5s): Cannot evict pod as it would violate the pod's disruption budget.
+evicting pod pdb-demo/nginx-demo-67bb678998-5tgtx
+error when evicting pods/"nginx-demo-67bb678998-5tgtx" -n "pdb-demo" (will retry after 5s): Cannot evict pod as it would violate the pod's disruption budget.
+evicting pod pdb-demo/nginx-demo-67bb678998-5tgtx
+error when evicting pods/"nginx-demo-67bb678998-5tgtx" -n "pdb-demo" (will retry after 5s): Cannot evict pod as it would violate the pod's disruption budget.
+evicting pod pdb-demo/nginx-demo-67bb678998-5tgtx
+error when evicting pods/"nginx-demo-67bb678998-5tgtx" -n "pdb-demo" (will retry after 5s): Cannot evict pod as it would violate the pod's disruption budget.
+evicting pod pdb-demo/nginx-demo-67bb678998-5tgtx
+error when evicting pods/"nginx-demo-67bb678998-5tgtx" -n "pdb-demo" (will retry after 5s): Cannot evict pod as it would violate the pod's disruption budget.
+evicting pod pdb-demo/nginx-demo-67bb678998-5tgtx
+error when evicting pods/"nginx-demo-67bb678998-5tgtx" -n "pdb-demo" (will retry after 5s): Cannot evict pod as it would violate the pod's disruption budget.
+evicting pod pdb-demo/nginx-demo-67bb678998-5tgtx
+There are pending pods in node "ip-172-31-34-239.us-west-2.compute.internal" when an error occurred: error when evicting pods/"nginx-demo-67bb678998-5tgtx" -n "pdb-demo": global timeout reached: 30s
+pod/nginx-demo-67bb678998-5tgtx
+error: unable to drain node "ip-172-31-34-239.us-west-2.compute.internal" due to error: error when evicting pods/"nginx-demo-67bb678998-5tgtx" -n "pdb-demo": global timeout reached: 30s, continuing command...
+There are pending nodes to be drained:
+ ip-172-31-34-239.us-west-2.compute.internal
+error when evicting pods/"nginx-demo-67bb678998-5tgtx" -n "pdb-demo": global timeout reached: 30s
 ```
 
 ### What Happened in Our Lab?
 
 The drain operation was blocked by the PDB because both application replicas were required to remain available.
+
+```bash
+kubectl get pdb -n pdb-demo
+```
+
+Example output:
+```text
+NAME        MIN AVAILABLE   MAX UNAVAILABLE   ALLOWED DISRUPTIONS   AGE
+nginx-pdb   2               N/A               0                     136m
+```
+
+```bash
+kubectl get pods -n pdb-demo -o wide
+```
+
+Example output:
+```text
+NAME                          READY   STATUS    RESTARTS   AGE    IP             NODE                                          NOMINATED NODE   READINESS GATES
+nginx-demo-67bb678998-5tgtx   1/1     Running   0          4h9m   172.31.45.93   ip-172-31-34-239.us-west-2.compute.internal   <none>           <none>
+nginx-demo-67bb678998-7jdll   1/1     Running   0          4h9m   172.31.20.6    ip-172-31-28-66.us-west-2.compute.internal    <none>           <none>
+```
+
+```bash
+kubectl get nodes
+```
+
+Example output:
+```text
+NAME                                          STATUS                     ROLES    AGE   VERSION
+ip-172-31-28-66.us-west-2.compute.internal    Ready                      <none>   11h   v1.37.4-eks-8332631
+ip-172-31-34-239.us-west-2.compute.internal   Ready,SchedulingDisabled   <none>   11h   v1.37.4-eks-8332631
+```
 
 Our PDB was configured with:
 
@@ -1049,9 +1118,7 @@ Therefore, the allowed disruptions were zero.
 
 The PDB prevented the voluntary eviction.
 
-![Attempt to drain the cordoned node](screenshots/part-2-pdb/9-5-attempt-to-drain-the-cordoned-node.png)
-
-![Verify that the Pod is still protected](screenshots/part-2-pdb/9-6-verify-that-the-pod-is-still-protected.png)
+![Cannot Evict Pod as It Would Violate the Pod's Disruption Budget](screenshots/part-2-pdb/12-Cannot%20evict%20pod%20as%20it%20would%20violate%20the%20pod's%20disruption%20budget.png)
 
 ## Verify the PDB Status
 
@@ -1079,6 +1146,8 @@ The important observation is that the PDB does not allow a disruption while both
 Also remember that the drain attempt did not automatically uncordon the node.
 
 The node remains cordoned until we explicitly uncordon it.
+
+![Verify the PDB Status](screenshots/part-2-pdb/13-Verify%20the%20PDB%20Status.png)
 
 ---
 
@@ -1115,6 +1184,9 @@ spec:
       app: nginx-demo
 ```
 
+<img width="632" height="250" alt="image" src="https://github.com/user-attachments/assets/fd1d1914-251b-43b5-b63a-0f663d6e4a98" />
+
+
 Notice that the selector still matches the application Pods:
 
 ```yaml
@@ -1143,11 +1215,14 @@ Inspect:
 kubectl describe pdb nginx-pdb
 ```
 
+![Change the PDB to maxUnavailable: 1](screenshots/part-2-pdb/9-7-change-the-pdb-to-maxunavailable-1.png)
+
 With two healthy replicas and `maxUnavailable: 1`, one disruption is now permitted.
 
 This does not mean Kubernetes has created another Pod. It only changes the disruption allowance.
 
-![Change the PDB to maxUnavailable: 1](screenshots/part-2-pdb/9-7-change-the-pdb-to-maxunavailable-1.png)
+
+![Comparing Min and Max](screenshots/part-2-pdb/14-comparing%20min%20and%20max.png)
 
 ---
 
