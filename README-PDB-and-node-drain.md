@@ -149,24 +149,40 @@ This is the difference between allowing a Pod to be evicted and successfully run
 
 We already created the Amazon EKS infrastructure in Guide 1.
 
-This guide does not recreate the EKS cluster. It uses the existing cluster and its two worker nodes.
+For this lab, we use the existing EKS infrastructure created in Guide 1.
 
-| Component | Configuration |
+We then connect to the cluster and create the Kubernetes resources required for this experiment. These resources are created in the following sections of this guide.
+
+### 1. EKS Infrastructure
+
+These are the AWS resources used by our lab. They provide the Kubernetes environment and worker machines.
+
+| Item | Value |
 |---|---|
 | EKS cluster | `pdb-drain-lab` |
 | AWS Region | `us-west-2` |
 | Managed node group | `pdb-drain-workers` |
 | Worker nodes | 2 |
+
+### 2. Kubernetes Resources
+
+The following Kubernetes resources are created during this guide:
+
+| Item | Value |
+|---|---|
 | Namespace | `pdb-demo` |
 | Deployment | `nginx-app` |
 | Container image | `nginx:1.27-alpine` |
 | Replicas | 2 |
 | Pod label | `app: nginx` |
-| PDB | `nginx-pdb` |
+| PodDisruptionBudget | `nginx-pdb` |
 
-The Deployment uses required Pod anti-affinity based on the Kubernetes worker node hostname.
+- The namespace and Deployment are created in Part 3.
+- The Deployment creates the two NGINX Pods.
+- The PodDisruptionBudget is created in Part 4.
 
-This means the two application Pods must run on different worker nodes.
+These resources run inside our existing EKS cluster. They are not AWS infrastructure created by Guide 1.
+
 
 ---
 
