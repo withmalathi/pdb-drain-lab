@@ -343,6 +343,9 @@ This displays PDBs across all namespaces.
 
 You may see system PDBs in `kube-system`. These are separate from the application PDB we will create in this lab.
 
+<img width="2147" height="520" alt="image" src="https://github.com/user-attachments/assets/3eba30c3-5060-4ef9-b8e1-e811bd066a59" />
+
+
 **Why are we checking all these resources?**
 
 We need to confirm that:
@@ -355,9 +358,8 @@ We need to confirm that:
 
 We need two worker nodes because our application uses required Pod anti-affinity. Each application replica must run on a different worker node.
 
-![Check your Kubernetes context](screenshots/part-2-pdb/1-check-your-kubernetes-context.png)
 
-![Check your worker nodes](screenshots/part-2-pdb/2-check-your-nodes.png)
+
 
 ---
 
