@@ -369,33 +369,60 @@ We need two worker nodes because our application uses required Pod anti-affinity
 
 A namespace provides logical separation for Kubernetes resources.
 
-Create the namespace:
+For this lab, we will create a dedicated namespace named `pdb-demo`. Our application and PodDisruptionBudget will be created inside this namespace.
+
+**1. Create the namespace**
 
 ```bash
 kubectl create namespace pdb-demo
 ```
 
-Verify:
+Expected output:
+
+```text
+namespace/pdb-demo created
+```
+
+**2. Verify the namespace**
 
 ```bash
 kubectl get namespaces
 ```
 
-Set the namespace as the current context namespace:
+Check that `pdb-demo` appears with the status `Active`.
+
+**3. Set the namespace as the current context namespace**
 
 ```bash
 kubectl config set-context --current --namespace=pdb-demo
 ```
 
-Verify:
+Expected output:
+
+```text
+Context "arn:aws:eks:..." modified.
+```
+
+This tells `kubectl` to use `pdb-demo` by default when running commands in the current context. We won't need to specify `-n pdb-demo` with every command.
+
+**4. Verify the current namespace**
 
 ```bash
 kubectl config view --minify
 ```
 
+Look for the following entry under `contexts`:
+
+```yaml
+namespace: pdb-demo
+```
+
+This confirms that our current Kubernetes context is configured to use the `pdb-demo` namespace.
+
 We use this namespace to keep the application and PDB resources for this lab separate from other Kubernetes resources.
 
-![Create a dedicated namespace](screenshots/part-2-pdb/8-7-7-create-a-dedicated-namespace.png)
+<img width="1057" height="1022" alt="image" src="https://github.com/user-attachments/assets/29f0c5e8-50c5-4600-abe0-679ba1743df1" />
+
 
 ## 7. Understand the Deployment Configuration
 
