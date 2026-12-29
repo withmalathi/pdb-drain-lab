@@ -517,7 +517,7 @@ Check that the final Deployment can use this ConfigMap.
 kubectl apply --dry-run=client -f nginx-deployment.yaml
 ```
 
-![Final Deployment Can Use This ConfigMap](screenshots/part-2-pdb/5-final%20Deployment%20can%20use%20this%20ConfigMap.png)
+![Validate the Final Deployment Manifest](screenshots/part-2-pdb/5-final%20Deployment%20can%20use%20this%20ConfigMap.png)
 
 
 If you have already created this ConfigMap, verify it with `kubectl get configmap pdb-demo-web` instead of running the create command again.
@@ -527,6 +527,59 @@ The ConfigMap must exist before we create the Deployment because the Deployment 
 ## Understand the Final Deployment Configuration
 
 We will now use `nginx-deployment.yaml`.
+
+```bash
+cat nginx-deployment.yaml
+```
+
+```yaml
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nginx-demo
+  namespace: pdb-demo
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: nginx-demo
+  template:
+    metadata:
+      labels:
+        app: nginx-demo
+    spec:
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: nginx-demo
+              topologyKey: kubernetes.io/hostname
+      containers:
+        - name: nginx
+          image: nginx:1.27-alpine
+          ports:
+            - containerPort: 80
+          volumeMounts:
+            - name: web-content
+              mountPath: /usr/share/nginx/html/index.html
+              subPath: index.html
+              readOnly: true
+            - name: web-content
+              mountPath: /etc/nginx/conf.d/default.conf
+              subPath: default.conf
+              readOnly: true
+      volumes:
+        - name: web-content
+          configMap:
+            name: pdb-demo-web
+```
 
 This is the final Deployment manifest used for our PDB and node-drain experiment.
 
@@ -593,7 +646,7 @@ topologyKey: kubernetes.io/hostname
 
 Kubernetes uses the hostname label of each worker node to evaluate this rule.
 
-In our two-worker-node lab, this requires the two NGINX replicas to run on separate worker nodes.
+In our two-worker-node lab, this rule ensures that the two NGINX replicas are scheduled on separate worker nodes, provided both nodes are eligible for scheduling.
 
 ### Apply the Deployment
 
@@ -618,6 +671,8 @@ kubectl get pods -o wide
 ```
 
 Both Pods should reach the `Running` state, with one Pod on each worker node.
+
+![Apply the Deployment](screenshots/part-2-pdb/6-Apply%20the%20Deployment.png)
 
 ### Verify Both Application Replicas
 
