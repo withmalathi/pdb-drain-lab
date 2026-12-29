@@ -407,6 +407,8 @@ This confirms that our current Kubernetes context is configured to use the `pdb-
 
 We use this namespace to keep the resources for this experiment separate from other Kubernetes resources.
 
+![Create a Dedicated Namespace](screenshots/part-2-pdb/3-Create%20a%20Dedicated%20Namespace.png)
+
 ## Prepare the Application Configuration
 
 Before creating the final Deployment, let's understand the two versions of the Deployment manifest in this repository.
