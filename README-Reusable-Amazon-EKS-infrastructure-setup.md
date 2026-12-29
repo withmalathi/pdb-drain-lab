@@ -2,13 +2,13 @@
 
 ## Introduction
 
-Creating a Kubernetes cluster in the cloud involves more than clicking a button and waiting for it to become active.
+Creating a Kubernetes cluster in the cloud involves much more than clicking a button and waiting for it to become active.
 
-We need to understand the AWS identity creating the infrastructure, the IAM roles used by EKS and its worker nodes, the network in which the cluster operates, how Kubernetes access is configured and how worker nodes join the cluster.
+We need to understand the AWS identity creating the infrastructure, the IAM roles used by EKS and its worker nodes, the network in which the cluster operates, how Kubernetes access is configured, and how worker nodes join the cluster.
 
 In this guide, we'll build an Amazon Elastic Kubernetes Service (Amazon EKS) cluster and understand each part of the process.
 
-We'll use an actual hands-on lab as our reference. The cluster was created to practise Kubernetes PodDisruptionBudgets (PDBs), node draining, Pod eviction, scheduling and workload recovery.
+We'll use our hands-on lab as the reference. The cluster was created to practise Kubernetes PodDisruptionBudgets (PDBs), node draining, Pod eviction, scheduling and workload recovery.
 
 We'll use three tools:
 
@@ -25,8 +25,6 @@ The objective is not simply to create a cluster. It is to understand what AWS cr
 ## 1.1 What is Amazon EKS?
 
 Amazon Elastic Kubernetes Service (Amazon EKS) is a managed Kubernetes service provided by AWS.
-
-Before understanding EKS, let's understand Kubernetes itself.
 
 Kubernetes is a container orchestration platform. It helps us deploy, manage, scale and maintain containerised applications.
 
@@ -49,13 +47,11 @@ AWS manages the Kubernetes control plane, while we configure the surrounding inf
 
 ## 1.2 Understand the Kubernetes control plane
 
-A Kubernetes cluster has two important parts:
+A Kubernetes cluster has two important parts.
 
 **Control plane**
 
 The control plane manages the cluster and maintains its desired state.
-
-It includes components such as:
 
 | Component | Responsibility |
 |---|---|
@@ -64,9 +60,7 @@ It includes components such as:
 | kube-controller-manager | Runs controllers that maintain the desired state |
 | etcd | Stores Kubernetes cluster state |
 
-In Amazon EKS, AWS operates the managed control plane.
-
-We don't manually create the control-plane EC2 instances or manage the underlying etcd infrastructure.
+In Amazon EKS, AWS operates the managed control plane. We don't manually create the control-plane EC2 instances or manage the underlying etcd infrastructure.
 
 **Worker nodes**
 
@@ -122,12 +116,13 @@ Our `kubectl` client communicates with the EKS API endpoint. It does not connect
 |---|---|
 | AWS identity | Authenticates us to AWS |
 | IAM policies | Define the actions our identity can perform |
-| EKS cluster role | Gives the EKS service the required AWS permissions |
-| Worker node role | Gives EC2 worker nodes the required AWS permissions |
+| IAM group and user | Organise the identities used in our lab |
+| EKS cluster role | Gives the EKS service required AWS permissions |
+| Worker node role | Gives EC2 worker nodes required AWS permissions |
 | VPC | Provides the network boundary |
 | Subnets | Provide IP address ranges for AWS resources |
 | Route tables | Determine where network traffic is sent |
-| Internet and NAT gateways, where required | Provide the appropriate network connectivity |
+| Internet and NAT gateways, where required | Provide appropriate network connectivity |
 | Security groups | Control network traffic |
 | EKS cluster | Provides the managed Kubernetes control plane |
 | EKS access configuration | Controls which IAM identities can access Kubernetes |
@@ -153,9 +148,9 @@ These are the recorded configuration values from our original EKS lab.
 | Operating system | Amazon Linux 2023 |
 | Architecture | x86_64 |
 | Root volume | 20 GiB |
-| Minimum nodes | 2 |
-| Desired nodes | 2 |
-| Maximum nodes | 2 |
+| Initial minimum nodes | 2 |
+| Initial desired nodes | 2 |
+| Initial maximum nodes | 2 |
 | Endpoint access | Public and private |
 | Service CIDR | `10.100.0.0/16` |
 | Cluster logging | Disabled |
@@ -171,15 +166,13 @@ The VPC was an existing default VPC. We did not create a separate VPC exclusivel
 
 Before creating resources, we need to understand which AWS account and identity our terminal is using.
 
-This is important because the AWS CLI can be configured with multiple profiles.
-
-A command may succeed under one profile and fail under another because the identities have different permissions.
+This is important because the AWS CLI can be configured with multiple profiles. A command may succeed under one profile and fail under another because the identities have different permissions.
 
 ## 2.1 Understand an AWS CLI profile
 
 An AWS CLI profile is a named configuration that tells the AWS CLI which credentials and settings to use.
 
-For example, we might have:
+For example:
 
 ```text
 default
@@ -218,6 +211,8 @@ The exact version may differ.
 
 If the command is not found, install and configure AWS CLI v2 using the official AWS installation instructions.
 
+![Verify AWS CLI installation](screenshots/part-1-eks-creating/6-13-aws-cli-is-installed-and-working.png)
+
 ## 2.3 List configured profiles
 
 Run:
@@ -228,7 +223,7 @@ aws configure list-profiles
 
 This lists the profile names configured on the machine.
 
-## 2.4 Understand where the profile configuration is stored
+## 2.4 Understand where profile configuration is stored
 
 The AWS CLI commonly uses two files:
 
@@ -249,11 +244,9 @@ Do not publish or share access keys, secret keys, session tokens or unredacted c
 
 ## 2.5 Verify the AWS identity
 
-During our earlier setup notes, we used the `eks-lab` profile. The cleanup history also references `vpc-alb-asg-lab`.
+For our EKS setup, we used the `eks-lab` profile.
 
-Do not assume they represent the same identity.
-
-Check the identity of the profile you intend to use:
+Run:
 
 ```bash
 aws sts get-caller-identity --profile eks-lab
@@ -279,9 +272,11 @@ This command tells us:
 
 Never proceed if the account or identity is unexpected.
 
+![Verify the AWS identity using STS](screenshots/part-1-eks-creating/2-aws-sts-get-caller-identity-profile-eks-lab.png)
+
 ## 2.6 Set the profile and region
 
-For this lab, we'll use the following variables:
+For this lab, we'll use:
 
 ```bash
 export AWS_PROFILE=eks-lab
@@ -304,7 +299,9 @@ aws configure get region
 
 The AWS CLI now uses the selected profile for commands that do not specify another profile.
 
-If you are using a different profile, replace `eks-lab` with the profile that has the required permissions.
+**Profile reminder:** The cleanup history also references `vpc-alb-asg-lab`. That is a separate profile name. Do not assume it represents the same identity as `eks-lab`. Always verify the active identity before performing operations.
+
+![Configure the eks-lab AWS CLI profile](screenshots/part-1-eks-creating/1-aws-configure-profile-eks-lab.png)
 
 ---
 
@@ -316,31 +313,24 @@ IAM controls who can access AWS resources and what actions they can perform.
 
 EKS setup involves different identities because our own AWS identity, the EKS service and the worker nodes have different responsibilities.
 
+Before creating roles, let's understand the IAM building blocks used in our lab.
+
 ## 3.1 Understand an IAM user
 
 An IAM user represents an identity in an AWS account.
 
-Our cleanup history references the user:
+For our lab, we created a dedicated IAM user for command-line access.
 
-```text
-vpc-alb-asg-lab-user
-```
+An IAM user can have:
 
-Before reusing this user, inspect its existing permissions.
+- Console access, if enabled.
+- Programmatic access through access keys.
+- Permissions attached directly.
+- Permissions inherited through IAM groups.
 
-Console navigation:
+For this walkthrough, the user creation screenshots show the option to disable console access for a CLI-only user. If you want to demonstrate both console and CLI workflows, enable console access as appropriate.
 
-**IAM → Users → vpc-alb-asg-lab-user**
-
-Check:
-
-- User details.
-- Group membership.
-- Attached policies.
-- Access keys, if applicable.
-- Whether the user is still needed by other projects.
-
-Do not create duplicate IAM users unnecessarily.
+**Important:** For production environments, prefer federated access and temporary credentials rather than creating long-lived IAM user access keys.
 
 ## 3.2 Understand IAM groups
 
@@ -351,30 +341,26 @@ Instead of attaching identical permissions to several users individually, we can
 For example:
 
 ```text
-IAM Group
-    |
-    |---- IAM User A
-    |
-    |---- IAM User B
-    |
-    |---- IAM User C
+IAM Group: eks-lab-admins
+          |
+          |---- IAM User A
+          |
+          |---- IAM User B
+          |
+          |---- IAM User C
 ```
 
 The group can have policies attached to it.
 
 A user receives permissions through its group membership, in addition to any permissions attached directly to the user or inherited through other applicable mechanisms.
 
-Console navigation:
-
-**IAM → User groups**
-
-Inspect the group used by the lab identity.
+This makes permission management easier when multiple users need similar access.
 
 ## 3.3 Understand IAM policies
 
 An IAM policy is a JSON document that defines permissions.
 
-For example:
+Example:
 
 ```json
 {
@@ -402,37 +388,42 @@ Here, the policy allows the identity to describe EKS clusters.
 
 It does not automatically allow the identity to create or delete clusters.
 
-**Important:** AWS evaluates all applicable permissions, including explicit denies, permissions boundaries and organization-level restrictions. An Allow statement alone does not guarantee access.
+AWS evaluates all applicable permissions, including explicit denies, permissions boundaries and organization-level restrictions. An Allow statement alone does not guarantee access.
 
-## 3.4 Understand the EKS cluster IAM role
+## 3.4 Understand an access key
 
-Our cluster role was:
+An access key allows an application or command-line tool to authenticate programmatically to AWS.
 
-```text
-pdb-drain-lab-cluster-role
-```
+An access key has two parts:
 
-This role is assumed by the EKS service.
+| Component | Purpose |
+|---|---|
+| Access key ID | Identifies the access key |
+| Secret access key | Used to sign requests and authenticate |
 
-It provides the permissions required by EKS to manage the cluster's AWS resources.
+The secret access key is shown only when the key is created. Store it securely.
 
-It is not the same as our AWS CLI identity.
+Never:
 
-## 3.5 Understand the worker node IAM role
+- Commit access keys to GitHub.
+- Paste secret keys into screenshots or blogs.
+- Share them in chat or public documents.
+- Store them in application source code.
+- Upload your `~/.aws/credentials` file.
 
-Our node role was:
+If a key is exposed, deactivate or delete it and replace it through an authorised process.
 
-```text
-pdb-drain-lab-node-role
-```
+## 3.5 Understand MFA
 
-The EC2 worker instances use this role to obtain AWS credentials through an instance profile.
+Multi-factor authentication (MFA) adds another verification step when signing in.
 
-The node role provides the permissions required by the worker nodes.
+Instead of relying only on a password, MFA requires an additional factor, such as a code generated by an authenticator application.
 
-For example, worker nodes need permissions to interact with EKS and retrieve container images from Amazon ECR.
+For our IAM user workflow, we assigned an MFA device using an authenticator application.
 
-## 3.6 Understand the three identities together
+MFA improves account security. It does not replace IAM permissions, and it does not automatically grant access to AWS resources.
+
+## 3.6 Understand the three identities used by EKS
 
 | Identity | Who uses it? | Responsibility |
 |---|---|---|
@@ -440,53 +431,255 @@ For example, worker nodes need permissions to interact with EKS and retrieve con
 | EKS cluster role | EKS service | Performs required control-plane operations |
 | Worker node role | EC2 worker instances | Performs required node-level AWS operations |
 
-Do not mix up these roles.
+Do not mix up these identities.
 
 Our AWS CLI identity creates the cluster. The EKS service assumes the cluster role. The EC2 instances use the worker node role.
 
 ---
 
-# Part 4 — Configure the IAM roles
+# Part 4 — Create the IAM group, user, policy and EKS roles
 
-We used the AWS Management Console for the IAM configuration.
+In this part, we'll create the IAM resources shown in our lab screenshots.
 
-## 4.1 Review the IAM user
+There are two different categories of IAM configuration here:
+
+1. The identity we use to operate AWS.
+2. The service roles used by EKS and EC2.
+
+They serve different purposes.
+
+## 4.1 Create an IAM group
 
 Navigate to:
 
-**AWS Console → IAM → Users**
+**AWS Console → IAM → User groups → Create group**
+
+Create the group:
+
+```text
+eks-lab-admins
+```
+
+The group will hold the permissions required by our lab identity.
+
+Why use a group?
+
+Suppose three people need similar permissions. Instead of attaching the same policy to each user individually, we can attach the policy to the group and add the users to it.
+
+The group itself does not log in to AWS. IAM users become members of the group.
+
+![Create the IAM group](screenshots/part-1-eks-creating/iam/1-iam-groups/1-1-create-user-group-iam-global.png)
+
+After creating the group, verify that it appears in the IAM user groups list.
+
+![IAM group created](screenshots/part-1-eks-creating/iam/1-iam-groups/1-2-created-user-group-iam-global.png)
+
+## 4.2 Create an IAM user
+
+Navigate to:
+
+**AWS Console → IAM → Users → Create user**
+
+Create a dedicated user for the lab.
+
+Choose the username according to your naming convention. Do not assume the name of a user from another AWS account.
+
+For the CLI-only workflow, disable console access.
+
+If you want to demonstrate both console and CLI access, enable console access and configure it securely.
+
+Review the user details and create the user.
+
+![Choose IAM user creation options](screenshots/part-1-eks-creating/iam/2-iam-users/1-1-create-user-iam-global-disable-console-access.png)
+
+![Alternative user setup with console access](screenshots/part-1-eks-creating/iam/2-iam-users/1-2-create-user-iam-global-if-you-want-to-demonstrate-both-console-and-cli-workflows,-enable-console-access.png)
+
+![Review IAM user details](screenshots/part-1-eks-creating/iam/2-iam-users/1-3-create-user-iam-global.png)
+
+![Complete IAM user creation](screenshots/part-1-eks-creating/iam/2-iam-users/1-4-create-user-iam-global.png)
+
+![IAM user created](screenshots/part-1-eks-creating/iam/2-iam-users/1-5-created-user-iam-global.png)
+
+## 4.3 Add the IAM user to the group
+
+Open the newly created IAM user.
+
+Navigate to its group membership settings and add it to:
+
+```text
+eks-lab-admins
+```
+
+Verify that the user appears as a member of the group.
+
+The user can now receive permissions through the policies attached to the group.
+
+![Select the IAM user for group membership](screenshots/part-1-eks-creating/iam/2-iam-users/1-6-select-the-user-to-the-group.png)
+
+![Add the IAM user to groups](screenshots/part-1-eks-creating/iam/2-iam-users/1-7-add-user-to-groups.png)
+
+![Verify group membership](screenshots/part-1-eks-creating/iam/2-iam-users/1-8-added-user-to-groups.png)
+
+## 4.4 Create an access key for CLI access
+
+An IAM user needs programmatic credentials if we are going to use it with AWS CLI access keys.
+
+Open the IAM user.
+
+Navigate to:
+
+**Security credentials → Access keys → Create access key**
+
+Select the use case:
+
+```text
+Command Line Interface (CLI)
+```
+
+Add an appropriate description tag.
+
+Create the access key.
+
+AWS displays:
+
+- Access key ID.
+- Secret access key.
+
+Save both securely.
+
+The secret access key cannot be retrieved again after leaving the creation screen. If it is lost, create a replacement key and deactivate the old one when appropriate.
+
+![Create the access key](screenshots/part-1-eks-creating/iam/2-iam-users/1-9-create-the-access-key.png)
+
+![Select CLI as the access key use case](screenshots/part-1-eks-creating/iam/2-iam-users/1-10-create-the-access-key-select-command-line-interface-(cli).png)
+
+![Add an access key description](screenshots/part-1-eks-creating/iam/2-iam-users/1-10-create-the-access-key-description-tag.png)
+
+![Save the access key ID and secret access key securely](screenshots/part-1-eks-creating/iam/2-iam-users/1-10-create-the-access-key-save-the-access-key-id-and-secret-access-key-securely.png)
+
+## 4.5 Configure MFA for the IAM user
+
+Open the IAM user's security credentials.
+
+Choose **Assign MFA device**.
+
+Select an authenticator application.
+
+Follow the console instructions:
+
+1. Enter a device name.
+2. Open your authenticator application.
+3. Scan the QR code.
+4. Enter the verification codes requested by AWS.
+5. Complete the MFA assignment.
+
+MFA adds another layer of protection to the IAM user.
+
+![Start MFA assignment](screenshots/part-1-eks-creating/iam/2-iam-users/1-11-assign-mfa.png)
+
+![Select an authenticator application](screenshots/part-1-eks-creating/iam/2-iam-users/1-11-assign-mfa-select-authenticator-app.png)
+
+![Scan the MFA QR code](screenshots/part-1-eks-creating/iam/2-iam-users/1-11-assign-mfa-show-the-qr-code.png)
+
+![Enter the MFA passcode](screenshots/part-1-eks-creating/iam/2-iam-users/1-11-assign-mfa-passcode.png)
+
+![Verify the authenticator device](screenshots/part-1-eks-creating/iam/2-iam-users/1-11-1-assign-mfa-authenticator.png)
+
+![Complete MFA passcode verification](screenshots/part-1-eks-creating/iam/2-iam-users/1-11-1-assign-mfa-passcode.png)
+
+![MFA assignment completed](screenshots/part-1-eks-creating/iam/2-iam-users/1-12-mfa-done-via-passcode.png)
+
+![Verify MFA with authenticator application](screenshots/part-1-eks-creating/iam/2-iam-users/1-12-mfa-done-via-passcode-and-authenticator-app.png)
+
+## 4.6 Create a custom IAM policy for the lab
+
+Now we need to define what our lab identity is allowed to do.
+
+Navigate to:
+
+**IAM → Policies → Create policy**
+
+Choose the JSON editor.
+
+Create a policy containing the permissions required for the intended lab operations.
+
+In our screenshots, the custom policy is named:
+
+```text
+eks-lab-admin-policy
+```
+
+The exact policy JSON must match the permissions you intend to grant. Do not copy a broad policy from another lab without understanding its actions and resources.
+
+For example, a policy statement that allows:
+
+```json
+{
+  "Effect": "Allow",
+  "Action": "eks:DescribeCluster",
+  "Resource": "*"
+}
+```
+
+only allows the identity to describe EKS clusters. It does not grant full EKS administration.
+
+For a complete cluster-creation workflow, the identity may need permissions across EKS, EC2 networking, IAM role inspection and passing roles, and other related AWS services.
+
+The permissions should be reviewed against the actual operations being performed.
+
+![Create the custom IAM policy](screenshots/part-1-eks-creating/iam/3-iam-policy/1-create-the-custom-iam-policy.png)
+
+![Review the eks-lab-admin-policy](screenshots/part-1-eks-creating/iam/3-iam-policy/2-eks-lab-admin-policy.png)
+
+![Review and create the policy](screenshots/part-1-eks-creating/iam/3-iam-policy/3-policy-review-create-policy-iam-global.png)
+
+![Verify the policy was created](screenshots/part-1-eks-creating/iam/3-iam-policy/4-created-policies-iam-global.png)
+
+## 4.7 Attach the custom policy to the IAM group
 
 Open:
 
+**IAM → User groups → eks-lab-admins**
+
+Choose the permissions section and attach:
+
 ```text
-vpc-alb-asg-lab-user
+eks-lab-admin-policy
 ```
 
-Inspect the existing permissions and group membership.
+The user receives the group's permissions through its group membership.
 
-If this is a fresh AWS account, create a dedicated administrative or lab identity using the authentication approach appropriate for your environment.
+Verify that the policy appears under the group's attached permissions.
 
-For production environments, prefer federated access and temporary credentials rather than creating long-lived IAM user access keys.
+![Open the IAM group permissions](screenshots/part-1-eks-creating/iam/3-iam-policy/5-attach-policies-to-eks-lab-admins-iam-group.png)
 
-## 4.2 Review the IAM group and permissions
+![Select the custom EKS lab policy](screenshots/part-1-eks-creating/iam/3-iam-policy/6-search-for-eks-lab-admin-policy-select-it-and-attach-it.png)
 
-Navigate to:
+![Verify the policy attached to the group](screenshots/part-1-eks-creating/iam/3-iam-policy/7-policies-attached-to-the-user-group.png)
 
-**IAM → User groups**
+## 4.8 Understand the difference between IAM permissions and iam:PassRole
 
-Open the relevant group.
+There is an important detail when creating an EKS cluster.
 
-Inspect its permissions policies.
+Our AWS identity may have permission to create an EKS cluster, but EKS also needs to use an IAM role.
 
-The identity used for this tutorial needs sufficient permissions to perform the intended setup, including the necessary EKS, EC2, IAM, networking and related operations.
+The identity creating the cluster must have permission to pass the intended role to the AWS service. This is controlled through:
 
-Do not attach broad administrator permissions simply to make errors disappear.
+```text
+iam:PassRole
+```
 
-If the identity lacks permissions, ask an authorized administrator to grant the specific permissions required.
+Think of it this way:
 
-Also remember that permissions to create an IAM role and pass it to an AWS service are separate requirements.
+- `eks:CreateCluster` allows the identity to request cluster creation.
+- `iam:PassRole` allows the identity to pass a specified IAM role to the service.
+- The role's trust policy determines which service can assume that role.
 
-## 4.3 Create the EKS cluster role
+These are different permissions and serve different purposes.
+
+Do not solve an `iam:PassRole` error by granting unrestricted access to every IAM role.
+
+## 4.9 Create the EKS cluster IAM role
 
 Navigate to:
 
@@ -498,7 +691,7 @@ Choose:
 - Service or use case: EKS.
 - Use case: EKS Cluster, where available.
 
-Create the role with this name:
+Create the role:
 
 ```text
 pdb-drain-lab-cluster-role
@@ -512,7 +705,7 @@ The standard EKS service principal is:
 eks.amazonaws.com
 ```
 
-An illustrative trust relationship looks like:
+An illustrative trust relationship:
 
 ```json
 {
@@ -531,7 +724,17 @@ An illustrative trust relationship looks like:
 
 Use the EKS console's recommended role creation flow rather than manually replacing a generated trust policy without understanding it.
 
-## 4.4 Attach the required cluster permissions
+![Navigate to IAM roles and create a role](screenshots/part-1-eks-creating/5-iam-to-roles-to-create-role.png)
+
+![Choose the EKS cluster role](screenshots/part-1-eks-creating/6-1-eks-cluster-role.png)
+
+![Create the cluster role](screenshots/part-1-eks-creating/6-2-create-role-iam.png)
+
+![Review the cluster role](screenshots/part-1-eks-creating/6-3-create-role-iam.png)
+
+![Cluster role created](screenshots/part-1-eks-creating/6-4-pdb-drain-lab-cluster-role-created.png)
+
+## 4.10 Attach the cluster role permissions
 
 Our original cluster role had these policies attached:
 
@@ -543,13 +746,13 @@ AmazonEKSComputePolicy
 AmazonEKSLoadBalancingPolicy
 ```
 
-The exact permissions required depend on the EKS configuration and the AWS features being used.
+The exact permissions required depend on the EKS configuration and AWS features being used.
 
 Check the current EKS documentation and the role requirements presented by the console.
 
 Do not assume that every listed policy is universally required for every cluster.
 
-## 4.5 Create the worker node role
+## 4.11 Create the worker node IAM role
 
 Navigate to:
 
@@ -591,7 +794,9 @@ An illustrative trust relationship:
 }
 ```
 
-## 4.6 Attach the worker node policies
+![Start worker node IAM role creation](screenshots/part-1-eks-creating/6-5-worker-node-iam-role.png)
+
+## 4.12 Attach worker node permissions
 
 Our original node role had:
 
@@ -603,24 +808,21 @@ AmazonEC2ContainerRegistryPullOnly
 
 These policies support worker node operations.
 
-The VPC CNI policy is particularly important when the Amazon VPC CNI is using IAM permissions through the node role. If the CNI is configured with a separate IAM role for its service account, the permissions arrangement may differ.
+The VPC CNI policy is particularly important when the CNI is using IAM permissions through the node role. If the CNI is configured with a separate IAM role for its service account, the permissions arrangement may differ.
 
-## 4.7 Verify the roles
+![Attach the worker node policies](screenshots/part-1-eks-creating/6-6-attach-these-two-policies-along-with-amazoneks_cni_policy.png)
 
-Navigate to:
+![Review the worker node policies](screenshots/part-1-eks-creating/6-6-attach-these-two-policies.png)
 
-**IAM → Roles**
+![Attach the Amazon EKS CNI policy](screenshots/part-1-eks-creating/6-6-attaching-amazoneks_cni_policy.png)
 
-Open each role.
+![Verify the third policy](screenshots/part-1-eks-creating/6-7-attached-3rd-policy.png)
 
-Verify:
+![Review the worker node role](screenshots/part-1-eks-creating/6-7-review-for-pdb-drain-lab-node-role.png)
 
-- The role name.
-- The trusted entity.
-- The attached permissions.
-- The role ARN.
+## 4.13 Verify both IAM roles
 
-You can also inspect the roles using the CLI:
+Before creating the cluster, verify that both roles exist.
 
 ```bash
 aws iam get-role \
@@ -644,7 +846,20 @@ aws iam list-attached-role-policies \
   --role-name pdb-drain-lab-node-role
 ```
 
-The role ARN will be needed during the EKS configuration.
+Verify:
+
+- Role name.
+- Trusted entity.
+- Attached permissions.
+- Role ARN.
+
+The role ARN will be needed during EKS configuration.
+
+![Verify both IAM roles before cluster creation](screenshots/part-1-eks-creating/6-8-both-iam-roles-before-moving-on-to-the-eks-cluster-setup.png)
+
+![Verify that the CLI profile can see both roles](screenshots/part-1-eks-creating/6-9-cli-profile-can-see-both-roles.png)
+
+![Verify attached role permissions](screenshots/part-1-eks-creating/6-10-verify-the-attached-permissions.png)
 
 ---
 
@@ -827,6 +1042,16 @@ Our original cluster used an existing default VPC with subnets across several Av
 
 We must verify the exact subnet IDs from the account before selecting them. They should not be guessed or copied from another AWS account.
 
+Before proceeding, verify the VPC and subnet information in the AWS environment.
+
+![Verify the existing VPC and subnets](screenshots/part-1-eks-creating/6-11-verify-your-existing-vpc-and-subnets.png)
+
+![Check Availability Zones and t3.small availability](screenshots/part-1-eks-creating/6-12-need-at-least-two-availability-zones-offering-t3.small.png)
+
+Check which EKS Kubernetes versions are available in the selected Region.
+
+![Check available EKS Kubernetes versions](screenshots/part-1-eks-creating/6-14-aws-confirms-these-available-eks-kubernetes-versions-in-us-west-2.png)
+
 ---
 
 # Part 6 — Create the Amazon EKS cluster
@@ -846,6 +1071,8 @@ We used the AWS Management Console for this part.
 7. Select **Create cluster**.
 
 Before proceeding, verify the account and Region again.
+
+![Open Amazon EKS and create a cluster](screenshots/part-1-eks-creating/eks/1-aws-console-to-amazon-elastic-kubernetes-service-to-clusters-to-create-cluster.png)
 
 ## 6.2 Configure cluster details
 
@@ -873,6 +1100,8 @@ pdb-drain-lab-cluster-role
 
 The role must already exist and must have the appropriate trust relationship and permissions.
 
+![Configure EKS cluster details](screenshots/part-1-eks-creating/eks/2-configure-cluster-elastic-kubernetes-service.png)
+
 ## 6.3 Configure cluster access
 
 EKS access configuration determines how IAM identities authenticate to the Kubernetes API.
@@ -897,11 +1126,9 @@ We'll configure and verify Kubernetes access separately.
 
 Our original cluster had both public and private endpoint access enabled.
 
-The endpoint access options are:
-
 **Public endpoint**
 
-Allows clients to reach the Kubernetes API endpoint over the internet, subject to the configured CIDR restrictions and authentication.
+Allows clients to reach the Kubernetes API endpoint over the internet, subject to configured CIDR restrictions and authentication.
 
 **Private endpoint**
 
@@ -920,6 +1147,8 @@ For a fresh deployment, obtain the current public IP address of the machine that
 Do not copy the historical IP if your public IP has changed.
 
 Restrict public endpoint access to trusted addresses. Avoid `0.0.0.0/0` unless there is a deliberate, temporary and properly controlled reason.
+
+![Find the public IP from Ubuntu WSL](screenshots/part-1-eks-creating/eks/3-1-find-public-ip-from-your-ubuntu-wsl-terminal.png)
 
 ## 6.5 Configure networking
 
@@ -941,6 +1170,8 @@ Verify that:
 - The necessary security group communication is allowed.
 
 Do not select every subnet automatically without understanding its routing and dependencies.
+
+![Configure EKS cluster networking](screenshots/part-1-eks-creating/eks/3-2-create-network-eks-cluster-elastic-kubernetes-service.png)
 
 ## 6.6 Understand the Kubernetes service CIDR
 
@@ -978,13 +1209,17 @@ However, CloudWatch Logs can generate charges.
 
 For a learning lab, choose logging deliberately and understand the cost.
 
-## 6.8 Configure encryption
+![Configure EKS observability](screenshots/part-1-eks-creating/eks/4-create-observability-eks-cluster-elastic-kubernetes-service.png)
 
-Review the cluster encryption settings offered by the console.
+## 6.8 Configure add-ons
 
-Where supported and appropriate, use encryption for Kubernetes secrets at rest and understand the KMS key configuration and permissions involved.
+Review the add-ons offered during cluster creation.
 
-Encryption settings should be selected before creating the cluster because some configuration choices cannot be changed freely later.
+Our lab used four add-ons, which we'll verify separately after cluster creation.
+
+![Review the EKS add-on selection](screenshots/part-1-eks-creating/eks/5-create-add-ons-eks-cluster-elastic-kubernetes-service.png)
+
+![Configure selected EKS add-ons](screenshots/part-1-eks-creating/eks/6-configure-selected-add-ons-eks-cluster-elastic-kubernetes-service.png)
 
 ## 6.9 Review and create
 
@@ -1023,6 +1258,12 @@ Creating the control plane does not automatically mean the worker nodes have bee
 
 We will create the managed node group separately.
 
+![Review the EKS cluster configuration](screenshots/part-1-eks-creating/eks/7-review-eks-cluster.png)
+
+![EKS cluster creation started](screenshots/part-1-eks-creating/eks/8-creating-elastic-kubernetes-service-cluster.png)
+
+![EKS cluster created](screenshots/part-1-eks-creating/eks/9-created-elastic-kubernetes-service-cluster.png)
+
 ---
 
 # Part 7 — Verify the EKS cluster
@@ -1045,6 +1286,8 @@ Status: ACTIVE
 ```
 
 The version and endpoint should match the cluster configuration.
+
+![Verify the current cluster status](screenshots/part-1-eks-creating/7-1-clusters-current-status.png)
 
 ## 7.2 Inspect cluster networking
 
@@ -1078,7 +1321,7 @@ arn:aws:eks:us-west-2:ACCOUNT_ID:cluster/pdb-drain-lab
 
 The account ID above is a placeholder.
 
-We can retrieve the actual ARN:
+Retrieve the actual ARN:
 
 ```bash
 aws eks describe-cluster \
@@ -1094,7 +1337,7 @@ aws eks describe-cluster \
 
 Creating an EKS cluster does not automatically grant every AWS IAM identity Kubernetes administrator access.
 
-We need to understand two separate permission layers.
+We need to understand three separate permission layers.
 
 ## 8.1 AWS permissions versus Kubernetes permissions
 
@@ -1136,21 +1379,23 @@ aws eks list-access-entries \
   --region "$AWS_REGION"
 ```
 
-If the intended identity is missing, an authorized AWS identity can create an entry.
+If the intended identity is missing, an authorised AWS identity can create an entry.
 
 Example for an IAM user:
 
 ```bash
 aws eks create-access-entry \
   --cluster-name "$CLUSTER_NAME" \
-  --principal-arn arn:aws:iam::ACCOUNT_ID:user/vpc-alb-asg-lab-user \
+  --principal-arn arn:aws:iam::ACCOUNT_ID:user/YOUR_IAM_USER \
   --type STANDARD \
   --region "$AWS_REGION"
 ```
 
-Replace `ACCOUNT_ID` with the actual account ID and verify that this is the intended IAM principal.
+Replace `ACCOUNT_ID` and `YOUR_IAM_USER` with the actual values.
 
 If the entry already exists, inspect it instead of creating a duplicate.
+
+![Create an EKS access entry](screenshots/part-1-eks-creating/eks/10-create-an-eks-access-entry.png)
 
 ## 8.3 Associate an EKS access policy
 
@@ -1160,12 +1405,12 @@ We can associate an EKS access policy.
 
 For example, an administrator access policy may be used for a dedicated lab administrator when full cluster administration is genuinely required.
 
-An example association is:
+Example:
 
 ```bash
 aws eks associate-access-policy \
   --cluster-name "$CLUSTER_NAME" \
-  --principal-arn arn:aws:iam::ACCOUNT_ID:user/vpc-alb-asg-lab-user \
+  --principal-arn arn:aws:iam::ACCOUNT_ID:user/YOUR_IAM_USER \
   --policy-arn arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy \
   --access-scope type=cluster \
   --region "$AWS_REGION"
@@ -1177,18 +1422,22 @@ This is an example, not a recommendation to grant cluster-admin permissions to e
 
 For production, use the least privileges needed.
 
+![Grant cluster administrator access](screenshots/part-1-eks-creating/eks/11-grant-cluster-administrator-access.png)
+
 ## 8.4 Verify the access policy
 
 ```bash
 aws eks list-associated-access-policies \
   --cluster-name "$CLUSTER_NAME" \
-  --principal-arn arn:aws:iam::ACCOUNT_ID:user/vpc-alb-asg-lab-user \
+  --principal-arn arn:aws:iam::ACCOUNT_ID:user/YOUR_IAM_USER \
   --region "$AWS_REGION"
 ```
 
 Inspect the returned policy and access scope.
 
 If the cluster uses a different authentication mode, the access procedure may differ. Check the cluster authentication configuration before changing it.
+
+![Verify the access policy association](screenshots/part-1-eks-creating/eks/12-check-the-access-policy-association.png)
 
 ---
 
@@ -1198,7 +1447,7 @@ An EKS cluster needs supporting components for networking, DNS and other functio
 
 EKS add-ons provide AWS-managed ways to install and manage supported Kubernetes components.
 
-Let's understand the common add-ons.
+Our lab verified four add-ons.
 
 ## 9.1 Amazon VPC CNI
 
@@ -1222,7 +1471,7 @@ It helps direct network traffic to the appropriate Pods.
 
 ## 9.4 EBS CSI driver
 
-The Amazon EBS Container Storage Interface (CSI) driver enables Kubernetes to provision and manage Amazon EBS volumes for persistent storage.
+The Amazon Elastic Block Store Container Storage Interface (EBS CSI) driver enables Kubernetes to provision and manage Amazon EBS volumes for persistent storage.
 
 It is useful when applications need persistent block storage.
 
@@ -1259,6 +1508,8 @@ For an operational add-on, the expected status is generally:
 ACTIVE
 ```
 
+![Verify all four EKS add-ons](screenshots/part-1-eks-creating/7-2-verify-all-four-add-ons.png)
+
 ## 9.6 Inspect add-ons through kubectl
 
 Once Kubernetes access is working:
@@ -1266,8 +1517,6 @@ Once Kubernetes access is working:
 ```bash
 kubectl get pods -n kube-system -o wide
 ```
-
-This displays system Pods.
 
 You can also inspect:
 
@@ -1280,6 +1529,14 @@ kubectl get daemonsets -n kube-system
 ```
 
 Not every add-on appears as a Deployment. For example, networking and node-level components may run as DaemonSets.
+
+![Verify EKS worker nodes](screenshots/part-1-eks-creating/eks/13-two-eks-worker-nodes-with-ready-status.png)
+
+![Verify Kubernetes system components](screenshots/part-1-eks-creating/eks/14-verify-system-components.png)
+
+![Check add-on status through AWS](screenshots/part-1-eks-creating/eks/15-check-the-add-on-status-directly-through-aws.png)
+
+![Verify node role policies through AWS CLI](screenshots/part-1-eks-creating/7-3-aws-iam-list-attached-role-3-policies-role-name-pdb-drain-lab-node-role.png)
 
 ---
 
@@ -1299,7 +1556,7 @@ In the AWS Console:
 2. Select Clusters.
 3. Open `pdb-drain-lab`.
 4. Navigate to the Compute tab.
-5. Select Add node group.
+5. Select **Add node group**.
 
 ## 10.2 Configure the node group name
 
@@ -1397,7 +1654,7 @@ Choose the intended subnets based on the network design.
 
 Our original node group used:
 
-| Setting | Value |
+| Setting | Initial value |
 |---|---:|
 | Minimum size | 2 |
 | Desired size | 2 |
@@ -1405,13 +1662,15 @@ Our original node group used:
 
 Understand the difference:
 
-**Minimum size:** The lowest number of nodes the node group should maintain.
+**Minimum size:** The lowest number of nodes the node group's scaling configuration allows.
 
-**Desired size:** The number of nodes the node group initially aims to run.
+**Desired size:** The number of nodes the node group aims to maintain.
 
 **Maximum size:** The upper limit for the node group's scaling configuration.
 
-Because all three values were 2, our lab started with two worker nodes and did not have room for automatic scaling above two through this configuration.
+Because all three values were 2, our lab initially started with two worker nodes and did not have room for scaling above two through this configuration.
+
+We later changed the scaling configuration during cleanup. That is a separate operation and is covered in the cleanup guide.
 
 ## 10.10 Configure node group updates
 
@@ -1435,7 +1694,7 @@ Before creating the node group, verify:
 - Subnets.
 - Scaling values.
 
-Select Create.
+Select **Create**.
 
 The node group initially enters a provisioning state.
 
@@ -1446,6 +1705,16 @@ Wait until the node group becomes:
 ```text
 ACTIVE
 ```
+
+![Configure the managed node group](screenshots/part-1-eks-creating/eks/create-eks-managed-node-group/1-set-the-configuration.png)
+
+![Create the managed node group](screenshots/part-1-eks-creating/eks/create-eks-managed-node-group/2-create-the-managed-node-group.png)
+
+![Check node group status](screenshots/part-1-eks-creating/eks/create-eks-managed-node-group/3-check-node-group-status.png)
+
+![Wait for node group creation](screenshots/part-1-eks-creating/eks/create-eks-managed-node-group/4-wait-for-node-group-creation.png)
+
+![Verify Kubernetes worker nodes](screenshots/part-1-eks-creating/eks/create-eks-managed-node-group/5-verify-kubernetes-worker-nodes.png)
 
 ---
 
@@ -1812,6 +2081,8 @@ Error from server (NotFound): namespaces "eks-smoke-test" not found
 
 This confirms that the temporary test resources have been removed.
 
+**Note:** The screenshot filenames currently available do not clearly identify separate screenshots for the kubeconfig commands and NGINX smoke-test workflow. The commands remain part of the guide, but don't add a screenshot reference unless you have the corresponding image.
+
 ---
 
 # Part 15 — Troubleshooting common EKS setup problems
@@ -1995,11 +2266,18 @@ Before considering our EKS infrastructure ready, verify each layer.
 - [ ] Correct AWS account selected.
 - [ ] Correct AWS CLI profile selected.
 - [ ] AWS CLI identity verified.
-- [ ] IAM permissions inspected.
+- [ ] IAM group created.
+- [ ] IAM user created.
+- [ ] IAM user added to the intended group.
+- [ ] Access key created and stored securely, if using access keys.
+- [ ] MFA configured where applicable.
+- [ ] Custom IAM policy reviewed.
+- [ ] Custom policy attached to the intended group.
 - [ ] EKS cluster role created and verified.
 - [ ] Worker node role created and verified.
 - [ ] Trust relationships verified.
 - [ ] Required policies attached.
+- [ ] `iam:PassRole` requirements understood.
 
 ## Networking
 
@@ -2056,14 +2334,15 @@ We started with an AWS account and an understanding of the infrastructure requir
 We then worked through the different layers:
 
 1. AWS identity and IAM permissions.
-2. EKS and worker node IAM roles.
-3. VPC and subnet networking.
-4. EKS control-plane creation.
-5. Kubernetes API access.
-6. EKS add-ons.
-7. Managed EC2 worker nodes.
-8. kubeconfig and kubectl.
-9. Kubernetes verification.
+2. IAM groups, users, access keys and MFA.
+3. EKS and worker node IAM roles.
+4. VPC and subnet networking.
+5. EKS control-plane creation.
+6. Kubernetes API access.
+7. EKS add-ons.
+8. Managed EC2 worker nodes.
+9. kubeconfig and kubectl.
+10. Kubernetes verification.
 
 The important lesson is that an EKS cluster is not a single AWS resource.
 
