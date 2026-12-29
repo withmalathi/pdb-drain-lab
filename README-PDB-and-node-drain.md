@@ -505,7 +505,20 @@ Inspect its contents and keys:
 kubectl describe configmap pdb-demo-web
 ```
 
+
+
 Confirm that both `index.html` and `default.conf` appear.
+
+![Verify the ConfigMap](screenshots/part-2-pdb/4-Verify%20the%20ConfigMap.png)
+
+
+Check that the final Deployment can use this ConfigMap.
+```bash
+kubectl apply --dry-run=client -f nginx-deployment.yaml
+```
+
+![Final Deployment Can Use This ConfigMap](screenshots/part-2-pdb/5-final%20Deployment%20can%20use%20this%20ConfigMap.png)
+
 
 If you have already created this ConfigMap, verify it with `kubectl get configmap pdb-demo-web` instead of running the create command again.
 
