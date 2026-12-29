@@ -1,0 +1,462 @@
+\<!DOCTYPE html>
+
+\<html lang="en">
+\<head>
+&#x20; \<meta charset="UTF-8">
+&#x20; \<meta name="viewport" content="width=device-width, initial-scale=1.0">
+&#x20; \<title>Kubernetes PDB and Node Drain Lab\</title>
+&#x20; \<style>
+&#x20;   \:root {
+&#x20;     \--navy: #12345a;
+&#x20;     \--blue: #2563eb;
+&#x20;     \--light: #eff6ff;
+&#x20;     \--green: #15803d;
+&#x20;     \--green-bg: #f0fdf4;
+&#x20;     \--red: #b91c1c;
+&#x20;     \--red-bg: #fef2f2;
+&#x20;     \--amber: #a16207;
+&#x20;     \--amber-bg: #fffbeb;
+&#x20;     \--ink: #1e293b;
+&#x20;     \--muted: #64748b;
+&#x20;     \--border: #dbe3ee;
+&#x20;     \--surface: #ffffff;
+&#x20;     \--page: #f5f7fb;
+&#x20;   }
+
+```
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: Arial, Helvetica, sans-serif;
+  background: var(--page);
+  color: var(--ink);
+  line-height: 1.6;
+}
+
+header {
+  background: var(--navy);
+  color: white;
+  padding: 42px 20px;
+  text-align: center;
+}
+
+header h1 {
+  margin: 0 0 10px;
+  font-size: clamp(26px, 5vw, 40px);
+}
+
+header p {
+  max-width: 760px;
+  margin: auto;
+  color: #dbeafe;
+}
+
+main {
+  max-width: 1050px;
+  margin: 28px auto;
+  padding: 0 16px 50px;
+}
+
+section {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 24px;
+  margin: 20px 0;
+}
+
+h2 { color: var(--navy); margin-top: 0; }
+h3 { color: var(--navy); }
+
+.muted { color: var(--muted); }
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.node, .pod, .info {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px;
+  background: white;
+}
+
+.node h3 { margin: 0 0 12px; }
+
+.pod {
+  background: var(--green-bg);
+  border-color: #bbf7d0;
+  margin: 8px 0;
+}
+
+.pod.pending {
+  background: var(--amber-bg);
+  border-color: #fde68a;
+}
+
+.pod.evicted {
+  background: var(--red-bg);
+  border-color: #fecaca;
+}
+
+.tag {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: bold;
+  background: var(--light);
+  color: var(--blue);
+}
+
+.status {
+  font-weight: bold;
+  font-size: 13px;
+}
+
+.success { color: var(--green); }
+.warning { color: var(--amber); }
+.danger { color: var(--red); }
+
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: #0f172a;
+  color: #e2e8f0;
+  padding: 16px;
+  border-radius: 8px;
+  overflow-x: auto;
+}
+
+code {
+  font-family: Consolas, Monaco, monospace;
+}
+
+.steps {
+  display: grid;
+  gap: 12px;
+}
+
+.step {
+  border-left: 4px solid var(--blue);
+  padding: 12px 16px;
+  background: var(--light);
+  border-radius: 5px;
+}
+
+button {
+  border: 0;
+  border-radius: 8px;
+  background: var(--blue);
+  color: white;
+  padding: 11px 16px;
+  cursor: pointer;
+  font-weight: bold;
+  margin: 5px 5px 5px 0;
+}
+
+button:hover { background: #1d4ed8; }
+
+button.secondary {
+  background: #475569;
+}
+
+.controls {
+  margin: 14px 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.callout {
+  border-left: 4px solid var(--amber);
+  padding: 12px 16px;
+  background: var(--amber-bg);
+  border-radius: 5px;
+  margin-top: 16px;
+}
+
+.result {
+  padding: 14px;
+  border-radius: 8px;
+  background: var(--light);
+  margin-top: 14px;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 12px 0;
+}
+
+th, td {
+  border: 1px solid var(--border);
+  text-align: left;
+  padding: 10px;
+}
+
+th { background: var(--light); }
+
+footer {
+  text-align: center;
+  color: var(--muted);
+  padding: 24px;
+}
+
+@media (max-width: 650px) {
+  .grid { grid-template-columns: 1fr; }
+  section { padding: 17px; }
+}
+```
+
+&#x20; \</style>
+\</head>
+\<body>
+
+\<header>
+&#x20; \<h1>Kubernetes PDB and Node Drain\</h1>
+&#x20; \<p>A visual walkthrough of PodDisruptionBudget, cordon, drain, pod anti-affinity, and application recovery.\</p>
+\</header>
+
+\<main>
+
+&#x20; \<section>
+&#x20;   \<h2>1. Our starting architecture\</h2>
+&#x20;   \<p>We have two worker nodes and two NGINX replicas. Required pod anti-affinity places one replica on each hostname.\</p>
+
+```
+<div class="grid">
+  <div class="node">
+    <h3>Worker Node 1</h3>
+    <div class="pod">
+      <strong>NGINX Pod A</strong><br>
+      <span class="status success">Running</span>
+    </div>
+    <span class="tag">Ready</span>
+  </div>
+
+  <div class="node">
+    <h3>Worker Node 2</h3>
+    <div class="pod">
+      <strong>NGINX Pod B</strong><br>
+      <span class="status success">Running</span>
+    </div>
+    <span class="tag">Ready</span>
+  </div>
+</div>
+
+<p><strong>Deployment desired replicas:</strong> 2</p>
+<p><strong>PDB:</strong> nginx-pdb</p>
+```
+
+&#x20; \</section>
+
+&#x20; \<section>
+&#x20;   \<h2>2. Understand the disruption budget\</h2>
+&#x20;   \<table>
+&#x20;     \<thead>
+&#x20;       \<tr>
+&#x20;         \<th>PDB setting\</th>
+&#x20;         \<th>Meaning for two healthy Pods\</th>
+&#x20;         \<th>Allowed disruptions\</th>
+&#x20;       \</tr>
+&#x20;     \</thead>
+&#x20;     \<tbody>
+&#x20;       \<tr>
+&#x20;         \<td>\<code>minAvailable: 2\</code>\</td>
+&#x20;         \<td>Both must remain available\</td>
+&#x20;         \<td>0\</td>
+&#x20;       \</tr>
+&#x20;       \<tr>
+&#x20;         \<td>\<code>maxUnavailable: 1\</code>\</td>
+&#x20;         \<td>One may be unavailable\</td>
+&#x20;         \<td>1\</td>
+&#x20;       \</tr>
+&#x20;     \</tbody>
+&#x20;   \</table>
+&#x20;   \<p class="muted">These are alternative PDB configurations. Use one or the other, not both together.\</p>
+&#x20; \</section>
+
+&#x20; \<section>
+&#x20;   \<h2>3. Explore what happened in our lab\</h2>
+&#x20;   \<p>Use the buttons to move through the lab stages.\</p>
+
+```
+<div class="controls">
+  <button onclick="showStage(0)">Starting state</button>
+  <button onclick="showStage(1)">Cordon</button>
+  <button onclick="showStage(2)">PDB blocks drain</button>
+  <button onclick="showStage(3)">Change PDB</button>
+  <button onclick="showStage(4)">Drain succeeds</button>
+  <button onclick="showStage(5)">Replacement Pending</button>
+  <button onclick="showStage(6)">Uncordon and recover</button>
+</div>
+
+<div id="stage-title" class="result">
+  <h3>Starting state</h3>
+  <p>Both NGINX Pods are running on separate worker nodes.</p>
+</div>
+
+<div class="grid">
+  <div class="node">
+    <h3>Worker Node 1</h3>
+    <div id="node1-pod" class="pod">NGINX Pod A<br><span class="status success">Running</span></div>
+    <div id="node1-status" class="tag">Ready</div>
+  </div>
+
+  <div class="node">
+    <h3>Worker Node 2</h3>
+    <div id="node2-pod" class="pod">NGINX Pod B<br><span class="status success">Running</span></div>
+    <div id="node2-status" class="tag">Ready</div>
+  </div>
+</div>
+
+<div id="stage-explanation" class="callout">
+  The Deployment has two healthy replicas. The PDB requires both to remain available.
+</div>
+```
+
+&#x20; \</section>
+
+&#x20; \<section>
+&#x20;   \<h2>4. Why did the replacement Pod remain Pending?\</h2>
+
+```
+<div class="grid">
+  <div class="info">
+    <h3>Worker Node 1</h3>
+    <p class="danger"><strong>Unschedulable</strong></p>
+    <p>The node was cordoned. Kubernetes cannot schedule the replacement here.</p>
+  </div>
+
+  <div class="info">
+    <h3>Worker Node 2</h3>
+    <p class="warning"><strong>Anti-affinity conflict</strong></p>
+    <p>The existing NGINX Pod occupies this hostname. Required pod anti-affinity prevents the replacement from sharing it.</p>
+  </div>
+</div>
+
+<pre><code>0/2 nodes are available:
+```
+
+1 node(s) didn't match pod anti-affinity rules,
+1 node(s) were unschedulable.\</code>\</pre>
+
+```
+<div class="callout">
+  The PDB allowed the eviction. The scheduler still could not find a suitable worker node. Disruption allowance and Pod scheduling are different mechanisms.
+</div>
+```
+
+&#x20; \</section>
+
+&#x20; \<section>
+&#x20;   \<h2>5. The commands used in the lab\</h2>
+
+```
+<div class="steps">
+  <div class="step">
+    <strong>Check worker nodes</strong>
+    <pre><code>kubectl get nodes -o wide</code></pre>
+  </div>
+
+  <div class="step">
+    <strong>Check application Pods</strong>
+    <pre><code>kubectl get pods -o wide</code></pre>
+  </div>
+
+  <div class="step">
+    <strong>Cordon the selected node</strong>
+    <pre><code>kubectl cordon &lt;node-name&gt;</code></pre>
+  </div>
+
+  <div class="step">
+    <strong>Attempt to drain the node</strong>
+    <pre><code>kubectl drain &lt;node-name&gt; --ignore-daemonsets --delete-emptydir-data</code></pre>
+  </div>
+
+  <div class="step">
+    <strong>Inspect the PDB</strong>
+    <pre><code>kubectl describe pdb nginx-pdb -n pdb-demo</code></pre>
+  </div>
+
+  <div class="step">
+    <strong>Inspect the Pending Pod</strong>
+    <pre><code>kubectl describe pod &lt;replacement-pod-name&gt; -n pdb-demo</code></pre>
+  </div>
+
+  <div class="step">
+    <strong>Uncordon the node</strong>
+    <pre><code>kubectl uncordon &lt;node-name&gt;</code></pre>
+  </div>
+
+  <div class="step">
+    <strong>Verify recovery</strong>
+    <pre><code>kubectl get pods -o wide
+```
+
+kubectl get pdb
+kubectl get nodes\</code>\</pre>
+\</div>
+\</div>
+
+&#x20; \</section>
+
+&#x20; \<section>
+&#x20;   \<h2>6. Test your understanding\</h2>
+&#x20;   \<p>Choose an answer and check your understanding.\</p>
+
+```
+<div class="info">
+  <strong>Question 1: What does cordon do?</strong>
+  <div>
+    <label><input type="radio" name="q1" value="a"> Deletes all Pods on a node</label><br>
+    <label><input type="radio" name="q1" value="b"> Prevents new Pods from being scheduled on the node</label><br>
+    <label><input type="radio" name="q1" value="c"> Deletes the worker node</label>
+  </div>
+  <p id="answer1" class="muted"></p>
+</div>
+
+<div class="info">
+  <strong>Question 2: What does a PDB control?</strong>
+  <div>
+    <label><input type="radio" name="q2" value="a"> The number of worker nodes</label><br>
+    <label><input type="radio" name="q2" value="b"> The number of application replicas created</label><br>
+    <label><input type="radio" name="q2" value="c"> Allowed voluntary disruptions of selected Pods</label>
+  </div>
+  <p id="answer2" class="muted"></p>
+</div>
+
+<div class="info">
+  <strong>Question 3: Why was the replacement Pod Pending?</strong>
+  <div>
+    <label><input type="radio" name="q3" value="a"> The image was automatically deleted</label><br>
+    <label><input type="radio" name="q3" value="b"> One node was unschedulable and the other violated required anti-affinity</label><br>
+    <label><input type="radio" name="q3" value="c"> The PDB created too many replicas</label>
+  </div>
+  <p id="answer3" class="muted"></p>
+</div>
+
+<button onclick="checkAnswers()">Check answers</button>
+<button class="secondary" onclick="resetAnswers()">Reset</button>
+<div id="quiz-result" class="result" aria-live="polite"></div>
+```
+
+&#x20; \</section>
+
+&#x20; \<section>
+&#x20;   \<h2>7. Final lesson\</h2>
+&#x20;   \<p>\<strong>PDB controls disruption. The scheduler controls placement.\</strong>\</p>
+&#x20;   \<p>Our lab showed that allowing a Pod eviction does not guarantee that its replacement can run immediately. Node availability, resource capacity, affinity rules, and other scheduling constraints still matter.\</p>
+&#x20; \</section>
+
+\</main>
+
+\<footer>   Kubernetes PDB and Node Drain — Hands-on Learning Lab \</footer>
+
+\<script>   const stages = [     {       title: "Starting state",       description: "Both NGINX Pods are running on separate worker nodes. The PDB has minAvailable: 2.",       n1: "running", n2: "running", s1: "Ready", s2: "Ready"     },     {       title: "Cordon Worker Node 1",       description: "Worker Node 1 becomes SchedulingDisabled. Its existing Pod continues running.",       n1: "running", n2: "running", s1: "SchedulingDisabled", s2: "Ready"     },     {       title: "PDB blocks the first drain",       description: "minAvailable: 2 requires both healthy replicas. Allowed disruptions are zero, so the PDB-protected eviction is blocked.",       n1: "running", n2: "running", s1: "SchedulingDisabled", s2: "Ready"     },     {       title: "Change the PDB",       description: "Change to maxUnavailable: 1. With two healthy replicas, one disruption is allowed.",       n1: "running", n2: "running", s1: "SchedulingDisabled", s2: "Ready"     },     {       title: "Drain succeeds",       description: "The Pod on Worker Node 1 is evicted. The Deployment creates a replacement Pod.",       n1: "evicted", n2: "running", s1: "SchedulingDisabled", s2: "Ready"     },     {       title: "Replacement Pod is Pending",       description: "Node 1 is unschedulable. Node 2 already hosts a matching Pod and violates required pod anti-affinity.",       n1: "pending", n2: "running", s1: "SchedulingDisabled", s2: "Ready"     },     {       title: "Uncordon and recover",       description: "Worker Node 1 becomes schedulable again. The replacement Pod can run there, restoring two replicas.",       n1: "running", n2: "running", s1: "Ready", s2: "Ready"     }   ];    function renderPod(elementId, state, name) {     const element = document.getElementById(elementId);     element.className = "pod";      if (state === "evicted") {       element.classList.add("evicted");       element.innerHTML = name + "\<br>\<span class='status danger'>Evicted\</span>";     } else if (state === "pending") {       element.classList.add("pending");       element.innerHTML = "Replacement Pod\<br>\<span class='status warning'>Pending\</span>";     } else {       element.innerHTML = name + "\<br>\<span class='status success'>Running\</span>";     }   }    function showStage(index) {     const stage = stages[index];      document.getElementById("stage-title").innerHTML =       "\<h3>" + stage.title + "\</h3>\<p>" + stage.description + "\</p>";      renderPod("node1-pod", stage.n1, "NGINX Pod A");     renderPod("node2-pod", stage.n2, "NGINX Pod B");      document.getElementById("node1-status").textContent = stage.s1;     document.getElementById("node2-status").textContent = stage.s2;      document.getElementById("stage-explanation").textContent =       stage.description;   }    function checkAnswers() {     const answers = { q1: "b", q2: "c", q3: "b" };     const explanations = {       q1: "Correct. Cordon prevents new Pods from being scheduled on that node. Existing Pods continue running.",       q2: "Correct. A PDB controls allowed voluntary disruptions of selected Pods.",       q3: "Correct. The original node was unschedulable and the other node violated required pod anti-affinity."     };      let score = 0;      Object.keys(answers).forEach((question, index) => {       const selected = document.querySelector(         'input[name="' + question + '"]\:checked'       );       const output = document.getElementById("answer" + (index + 1));        if (selected && selected.value === answers[question]) {         score++;         output.textContent = explanations[question];         output.className = "success";       } else {         output.textContent = "Not quite. Review the explanation above and try again.";         output.className = "danger";       }     });      document.getElementById("quiz-result").textContent =       "Your score: " + score + " out of 3.";   }    function resetAnswers() {     document.querySelectorAll('input[type="radio"]').forEach(input => {       input.checked = false;     });      ["answer1", "answer2", "answer3"].forEach(id => {       const element = document.getElementById(id);       element.textContent = "";       element.className = "muted";     });      document.getElementById("quiz-result").textContent = "";   }    showStage(0); \</script>
+
+\</body> \</html>
