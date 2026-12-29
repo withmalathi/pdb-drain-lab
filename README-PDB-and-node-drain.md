@@ -31,17 +31,17 @@ Imagine two worker nodes. Each node is running one copy of our NGINX application
 Both worker nodes are healthy, and both NGINX Pods are running.
 
 ```text
-              KUBERNETES CLUSTER
+             KUBERNETES CLUSTER
 
-   Worker Node 1              Worker Node 2
-   +-------------+            +-------------+
-   |             |            |             |
-   |  NGINX Pod  |            |  NGINX Pod  |
-   |   Running   |            |   Running   |
-   |             |            |             |
-   +-------------+            +-------------+
+ Worker Node 1              Worker Node 2
+ +-------------+            +-------------+
+ |             |            |             |
+ |  NGINX Pod  |            |  NGINX Pod  |
+ |   Running   |            |   Running   |
+ |             |            |             |
+ +-------------+            +-------------+
 
-          2 healthy application Pods
+        2 healthy application Pods
 ```
 
 ### 2. During the drain
@@ -53,23 +53,23 @@ But our PodDisruptionBudget initially requires both Pods to remain available.
 Evicting either Pod would violate this requirement, so the PDB blocks the eviction.
 
 ```text
-              KUBERNETES CLUSTER
+             KUBERNETES CLUSTER
 
-   Worker Node 1              Worker Node 2
-   +-------------+            +-------------+
-   |  CORDONED   |            |             |
-   |             |            |  NGINX Pod  |
-   |  NGINX Pod  |            |   Running   |
-   |  Still      |            |             |
-   |  Running    |            +-------------+
-   |             |
-   +-------------+
+ Worker Node 1              Worker Node 2
+ +-------------+            +-------------+
+ |  CORDONED   |            |             |
+ |             |            |  NGINX Pod  |
+ |  NGINX Pod  |            |   Running   |
+ |  Still      |            |             |
+ |  Running    |            +-------------+
+ |             |
+ +-------------+
 
-       Drain attempted
-             |
-             v
-       PDB blocks eviction
-       minAvailable = 2
+     Drain attempted
+           |
+           v
+     PDB blocks eviction
+     minAvailable = 2
 ```
 
 Cordon prevents new Pods from being scheduled on that node. It does not stop existing Pods.
@@ -81,18 +81,18 @@ We change the PDB from `minAvailable: 2` to `maxUnavailable: 1`.
 Now Kubernetes is allowed to evict one Pod while respecting the updated disruption budget.
 
 ```text
-              KUBERNETES CLUSTER
+             KUBERNETES CLUSTER
 
-   Worker Node 1              Worker Node 2
-   +-------------+            +-------------+
-   |  CORDONED   |            |             |
-   |             |            |  NGINX Pod  |
-   |  Pod        |            |   Running   |
-   |  EVICTED    |            |             |
-   |             |            +-------------+
-   +-------------+
+ Worker Node 1              Worker Node 2
+ +-------------+            +-------------+
+ |  CORDONED   |            |             |
+ |             |            |  NGINX Pod  |
+ |  Pod        |            |   Running   |
+ |  EVICTED    |            |             |
+ |             |            +-------------+
+ +-------------+
 
-       Replacement Pod requested
+     Replacement Pod requested
 ```
 
 However, allowing eviction does not guarantee that a replacement Pod can be scheduled.
@@ -111,18 +111,18 @@ We make Worker Node 1 schedulable again.
 The scheduler can now consider it when placing the replacement Pod.
 
 ```text
-              KUBERNETES CLUSTER
+             KUBERNETES CLUSTER
 
-   Worker Node 1              Worker Node 2
-   +-------------+            +-------------+
-   |             |            |             |
-   | Replacement |            | Original    |
-   | NGINX Pod   |            | NGINX Pod   |
-   |  Running    |            |  Running    |
-   |             |            |             |
-   +-------------+            +-------------+
+ Worker Node 1              Worker Node 2
+ +-------------+            +-------------+
+ |             |            |             |
+ | Replacement |            | Original    |
+ | NGINX Pod   |            | NGINX Pod   |
+ |  Running    |            |  Running    |
+ |             |            |             |
+ +-------------+            +-------------+
 
-          2 healthy application Pods
+        2 healthy application Pods
 ```
 
 ### What should we understand from this experiment?
@@ -260,43 +260,69 @@ Check cluster information:
 kubectl cluster-info
 ```
 
-Check the worker nodes:
+We should confirm that the current context points to our intended EKS cluster:
+
+- Cluster: `pdb-drain-lab`
+- Region: `us-west-2`
+
+## 5. Verify EKS Cluster Health Before Starting the Lab
+
+Before deploying our application, let's verify that the Kubernetes environment is healthy.
+
+**1. Check worker nodes**
 
 ```bash
 kubectl get nodes -o wide
 ```
 
-You should see two worker nodes in the `Ready` state.
+Both worker nodes should show `Ready`.
 
-Check existing Pods:
+**2. Check node resource utilisation**
+
+```bash
+kubectl top nodes
+```
+
+This command displays CPU and memory usage.
+
+It also confirms that Metrics Server is providing resource metrics.
+
+**3. Check Pods across all namespaces**
 
 ```bash
 kubectl get pods -A
 ```
 
-**Why are we checking?**
+Check that the Kubernetes system Pods are running, especially:
 
-We need to make sure we are working with the intended cluster and that its worker nodes are available before deploying the application.
+- CoreDNS
+- Metrics Server
+- AWS VPC CNI (`aws-node`)
+- kube-proxy
+
+**4. Check existing PodDisruptionBudgets**
+
+```bash
+kubectl get pdb -A
+```
+
+This displays PDBs across all namespaces.
+
+You may see system PDBs in `kube-system`. These are separate from the application PDB we will create in this lab.
+
+**Why are we checking all these resources?**
+
+We need to confirm that:
+
+- The intended EKS cluster is accessible.
+- Both worker nodes are Ready.
+- Node metrics are available.
+- Kubernetes system Pods are running.
+- The cluster is healthy before we introduce our application and disruption experiment.
+
+We need two worker nodes because our application uses required Pod anti-affinity. Each application replica must run on a different worker node.
 
 ![Check your Kubernetes context](screenshots/part-2-pdb/1-check-your-kubernetes-context.png)
-
-## 5. Verify the Worker Nodes
-
-List the nodes:
-
-```bash
-kubectl get nodes
-```
-
-Check their conditions:
-
-```bash
-kubectl describe nodes
-```
-
-We need two worker nodes because the application uses required Pod anti-affinity.
-
-Each application replica must be scheduled on a different hostname.
 
 ![Check your worker nodes](screenshots/part-2-pdb/2-check-your-nodes.png)
 
@@ -831,7 +857,7 @@ Verify:
 kubectl get nodes
 ```
 
-The node should return to `Ready` without `SchedulingDisabled`.
+The node should show `Ready` without the `SchedulingDisabled` scheduling status.
 
 ### What Does Uncordon Actually Do?
 
@@ -923,10 +949,11 @@ This section removes only the application resources created for this exercise.
 
 It does not delete the EKS cluster or its worker nodes.
 
-First, check the namespace:
+First, check the resources in the lab namespace:
 
 ```bash
 kubectl get all -n pdb-demo
+kubectl get pdb -n pdb-demo
 ```
 
 Delete the namespace:
@@ -935,7 +962,7 @@ Delete the namespace:
 kubectl delete namespace pdb-demo
 ```
 
-Verify:
+Verify that it has been deleted:
 
 ```bash
 kubectl get namespace pdb-demo
@@ -947,9 +974,13 @@ Expected result:
 Error from server (NotFound): namespaces "pdb-demo" not found
 ```
 
-We previously changed the current kubectl context namespace to `pdb-demo`.
+Deleting the namespace also deletes the Deployment, Pods, and PDB created inside it.
 
-After deleting that namespace, reset the current context namespace to `default`:
+## 23. Reset the Current Kubernetes Namespace
+
+Earlier, we changed our current Kubernetes context namespace to `pdb-demo`.
+
+Now that the namespace has been deleted, reset the context namespace to `default`.
 
 ```bash
 kubectl config set-context --current --namespace=default
@@ -961,7 +992,15 @@ Verify:
 kubectl config view --minify
 ```
 
-This prevents your current context from continuing to reference a namespace that no longer exists.
+Confirm that the output contains:
+
+```yaml
+namespace: default
+```
+
+This prevents future Kubernetes commands from accidentally targeting the deleted `pdb-demo` namespace.
+
+**Important:** This cleanup removes only the Kubernetes application resources. The EKS cluster and managed worker nodes remain running.
 
 The EKS infrastructure cleanup is covered separately in Guide 3.
 
