@@ -648,7 +648,7 @@ Kubernetes uses the hostname label of each worker node to evaluate this rule.
 
 In our two-worker-node lab, this rule ensures that the two NGINX replicas are scheduled on separate worker nodes, provided both nodes are eligible for scheduling.
 
-### Apply the Deployment
+## Apply the Deployment
 
 Make sure the ConfigMap was created successfully before proceeding.
 
@@ -661,13 +661,13 @@ kubectl apply -f nginx-deployment.yaml
 **Verify the Deployment:**
 
 ```bash
-kubectl get deployments
+kubectl get deployments -n pdb-demo
 ```
 
 **Check the Pods and their assigned worker nodes:**
 
 ```bash
-kubectl get pods -o wide
+kubectl get pods -n pdb-demo -o wide
 ```
 
 Both Pods should reach the `Running` state, with one Pod on each worker node.
@@ -682,15 +682,23 @@ We want to verify that both Pods can independently serve our custom application 
 
 **Step 1: Identify the two Pods**
 
-```bash
-kubectl get pods -o wide
+Run:
 
-NAME                          READY   STATUS    RESTARTS   AGE   IP             NODE                                          NOMINATED NODE   READINESS GATES
-nginx-demo-67bb678998-5tgtx   1/1     Running   0          12m   172.31.45.93   ip-172-31-34-239.us-west-2.compute.internal   <none>           <none>
-nginx-demo-67bb678998-7jdll   1/1     Running   0          12m   172.31.20.6    ip-172-31-28-66.us-west-2.compute.internal    <none>           <none>
+```bash
+kubectl get pods -n pdb-demo -o wide
+```
+
+Example output:
+
+```text
+NAME                          READY   STATUS    RESTARTS   AGE   IP             NODE
+nginx-demo-67bb678998-5tgtx   1/1     Running   0          49m   172.31.45.93   ip-172-31-34-239.us-west-2.compute.internal
+nginx-demo-67bb678998-7jdll   1/1     Running   0          49m   172.31.20.6    ip-172-31-28-66.us-west-2.compute.internal
 ```
 
 Note the names of both Running Pods.
+
+Your Pod names, IP addresses and AGE values may be different.
 
 ![Pods](screenshots/part-2-pdb/7-pods.png)
 
@@ -703,14 +711,14 @@ kubectl port-forward -n pdb-demo \
   pod/<first-pod-name> 8081:80
 ```
 
+For example, using the Pod name from our output:
+
 ```bash
 kubectl port-forward -n pdb-demo \
   pod/nginx-demo-67bb678998-5tgtx 8081:80
 ```
 
 Keep this terminal running.
-
-
 
 **Step 3: Start port-forwarding to the second Pod**
 
@@ -721,18 +729,22 @@ kubectl port-forward -n pdb-demo \
   pod/<second-pod-name> 8082:80
 ```
 
+For example:
+
 ```bash
 kubectl port-forward -n pdb-demo \
   pod/nginx-demo-67bb678998-7jdll 8082:80
 ```
 
-
-
 Keep this terminal running too.
+
+**Important:** These are direct Pod port-forwards, not load-balanced connections through a Kubernetes Service. Each local port connects to one specific Pod. If that Pod is evicted during node maintenance, its port-forward connection can stop working.
 
 **Step 4: Verify the Pod information from the terminal**
 
-You can also query the endpoint inside each Pod:
+You can also query the `/pod-info` endpoint from inside each Pod.
+
+Using the Pod-name placeholders:
 
 ```bash
 kubectl exec -n pdb-demo <first-pod-name> -- \
@@ -742,6 +754,8 @@ kubectl exec -n pdb-demo <second-pod-name> -- \
   wget -qO- http://127.0.0.1/pod-info
 ```
 
+Using our example Pod names:
+
 ```bash
 kubectl exec -n pdb-demo nginx-demo-67bb678998-5tgtx -- \
   wget -qO- http://127.0.0.1/pod-info
@@ -750,11 +764,17 @@ kubectl exec -n pdb-demo nginx-demo-67bb678998-7jdll -- \
   wget -qO- http://127.0.0.1/pod-info
 ```
 
-Each command returns the hostname of its respective Pod.
+```text
+Expected output:
+
+nginx-demo-67bb678998-5tgtx
+nginx-demo-67bb678998-7jdll
+```
+> Each command returns the hostname of its respective Pod.
 
 **Step 5: Open both application pages**
 
-Open these addresses in your browser:
+Open these addresses in your browser.
 
 First Pod:
 
@@ -776,26 +796,26 @@ Both pages should display the Kubernetes PDB Demo application.
 
 Notice the Pod names displayed on each page. They should be different because each port-forward connects directly to a different Pod.
 
-**Important:** These are direct Pod port-forwards, not load-balanced connections through a Kubernetes Service. Each local port connects to one specific Pod. If that Pod is evicted during node maintenance, its port-forward connection can stop working.
-
 ## Verify the Deployment and Pods
 
-Check the Deployment:
+Let's perform one final verification before starting the PodDisruptionBudget experiment.
+
+**Check the Deployment:**
 
 ```bash
-kubectl get deployment nginx-demo
+kubectl get deployment nginx-demo -n pdb-demo
 ```
 
-Check the Pods:
+**Check the Pods and their worker nodes:**
 
 ```bash
-kubectl get pods -o wide
+kubectl get pods -n pdb-demo -o wide
 ```
 
-Inspect the Deployment:
+**Inspect the Deployment configuration:**
 
 ```bash
-kubectl describe deployment nginx-demo
+kubectl describe deployment nginx-demo -n pdb-demo
 ```
 
 ![Verify the Deployment and Pods](screenshots/part-2-pdb/9-Verify%20the%20Deployment%20and%20Pods.png)
@@ -806,6 +826,7 @@ At this stage, we should have:
 - Two healthy NGINX replicas.
 - One replica on each worker node.
 - A ConfigMap containing the custom HTML and NGINX configuration.
+- Both application replicas independently serving the custom web page.
 
 Our application is now ready for the PodDisruptionBudget experiment.
 
