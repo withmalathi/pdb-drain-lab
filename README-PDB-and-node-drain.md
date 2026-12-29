@@ -670,7 +670,7 @@ kubectl get deployments -n pdb-demo
 kubectl get pods -n pdb-demo -o wide
 ```
 
-Both Pods should reach the `Running` state, with one Pod on each worker node.
+Both Pods should reach the `Running` state,with one Pod scheduled on each worker node.
 
 ![Apply the Deployment](screenshots/part-2-pdb/6-Apply%20the%20Deployment.png)
 
@@ -918,13 +918,13 @@ kubectl apply -f nginx-pdb-initial.yaml
 Verify:
 
 ```bash
-kubectl get pdb
+kubectl get pdb -n pdb-demo
 ```
 
 Inspect the PDB:
 
 ```bash
-kubectl describe pdb nginx-pdb
+kubectl describe pdb nginx-pdb -n pdb-demo
 ```
 
 ### Understand the Result
@@ -989,7 +989,7 @@ First, list the worker nodes and application Pods:
 
 ```bash
 kubectl get nodes
-kubectl get pods -o wide
+kubectl get pods -n pdb-demo -o wide
 ```
 
 Example output:
@@ -1038,11 +1038,12 @@ Remember: cordon does not terminate existing Pods. It only prevents new Pods fro
 Now attempt to drain the same node:
 
 ```bash
-kubectl drain "$NODE" \
+kubectl drain ip-172-31-34-239.us-west-2.compute.internal \
   --ignore-daemonsets \
   --delete-emptydir-data \
   --timeout=30s
 ```
+
 Example output:
 ```text
 node/ip-172-31-34-239.us-west-2.compute.internal already cordoned
@@ -1067,6 +1068,8 @@ There are pending nodes to be drained:
  ip-172-31-34-239.us-west-2.compute.internal
 error when evicting pods/"nginx-demo-67bb678998-5tgtx" -n "pdb-demo": global timeout reached: 30s
 ```
+
+> The timeout controls how long the drain operation waits. It does not override the PodDisruptionBudget or force the Pod to be evicted.
 
 ### What Happened in Our Lab?
 
@@ -1233,8 +1236,22 @@ The node is still cordoned from our earlier attempt.
 Now run the drain command again:
 
 ```bash
-kubectl drain "$NODE" --ignore-daemonsets --delete-emptydir-data
+kubectl drain ip-172-31-34-239.us-west-2.compute.internal \
+  --ignore-daemonsets \
+  --delete-emptydir-data \
+  --timeout=30s
 ```
+
+Expected:
+```text
+node/ip-172-31-34-239.us-west-2.compute.internal already cordoned
+Warning: ignoring DaemonSet-managed Pods: kube-system/aws-node-mgspt, kube-system/kube-proxy-jkm9b
+evicting pod pdb-demo/nginx-demo-67bb678998-5tgtx
+pod/nginx-demo-67bb678998-5tgtx evicted
+node/ip-172-31-34-239.us-west-2.compute.internal drained
+```
+
+![Drained](screenshots/part-2-pdb/15-drained.png)
 
 This time, the PDB permits one application Pod to be evicted, assuming both replicas are healthy and the budget allows the disruption.
 
@@ -1245,7 +1262,7 @@ The drain can proceed past the PDB protection that blocked the first attempt.
 Check the Pods:
 
 ```bash
-kubectl get pods -o wide
+kubectl get pods -n pdb-demo -o wide
 ```
 
 Check the nodes:
@@ -1288,7 +1305,7 @@ The PDB allowed the eviction, but that does not guarantee that a replacement Pod
 List the Pods:
 
 ```bash
-kubectl get pods -o wide
+kubectl get pods -n pdb-demo -o wide
 ```
 
 Look for the Pod in the `Pending` state.
@@ -1311,6 +1328,8 @@ In our lab, the scheduler reported:
 1 node(s) were unschedulable.
 ```
 
+![Find the Replacement Pod](screenshots/part-2-pdb/16-Find%20the%20Replacement%20Pod.png)
+
 Let's understand both reasons.
 
 ### Reason 1: The Remaining Worker Node
@@ -1330,8 +1349,6 @@ This explains why the replacement remains Pending.
 The PDB allowed the eviction, but the scheduler could not find a suitable node.
 
 **Disruption permission and scheduling permission are not the same thing.**
-
-![Find out why the replacement Pod is Pending](screenshots/part-2-pdb/9-10-find-out-why-the-replacement-is-pending.png)
 
 ---
 
@@ -1353,6 +1370,40 @@ Verify:
 kubectl get nodes
 ```
 
+```bash
+kubectl get pods -n pdb-demo -o wide
+
+NAME                          READY   STATUS    RESTARTS   AGE     IP            NODE                                         NOMINATED NODE   READINESS GATES
+nginx-demo-67bb678998-2mx97   0/1     Pending   0          16m     <none>        <none>                                       <none>           <none>
+nginx-demo-67bb678998-7jdll   1/1     Running   0          4h53m   172.31.20.6   ip-172-31-28-66.us-west-2.compute.internal   <none>           <none>
+```
+```bash
+kubectl get nodes
+NAME                                          STATUS                     ROLES    AGE   VERSION
+ip-172-31-28-66.us-west-2.compute.internal    Ready                      <none>   12h   v1.37.4-eks-8332631
+ip-172-31-34-239.us-west-2.compute.internal   Ready,SchedulingDisabled   <none>   12h   v1.37.4-eks-8332631
+```
+
+```bash
+kubectl uncordon ip-172-31-34-239.us-west-2.compute.internal
+node/ip-172-31-34-239.us-west-2.compute.internal uncordoned
+```
+
+```bash
+kubectl get pods -n pdb-demo -o wide -w
+NAME                          READY   STATUS    RESTARTS   AGE     IP              NODE                                          NOMINATED NODE   READINESS GATES
+nginx-demo-67bb678998-2mx97   1/1     Running   0          17m     172.31.41.135   ip-172-31-34-239.us-west-2.compute.internal   <none>           <none>
+nginx-demo-67bb678998-7jdll   1/1     Running   0          4h54m   172.31.20.6     ip-172-31-28-66.us-west-2.compute.internal    <none>           <none>
+```
+```bash
+kubectl get nodes
+NAME                                          STATUS   ROLES    AGE   VERSION
+ip-172-31-28-66.us-west-2.compute.internal    Ready    <none>   12h   v1.37.4-eks-8332631
+ip-172-31-34-239.us-west-2.compute.internal   Ready    <none>   12h   v1.37.4-eks-8332631
+```
+
+![Uncordon the Drained Worker Node](screenshots/part-2-pdb/17-Uncordon%20the%20Drained%20Worker%20Node.png)
+
 The drained node should now show `Ready` in the STATUS column, without `SchedulingDisabled`.
 
 ### What Does Uncordon Actually Do?
@@ -1370,26 +1421,28 @@ In our lab, the replacement can be scheduled on this node because it no longer c
 Check the Pods:
 
 ```bash
-kubectl get pods -o wide
+kubectl get pods -n pdb-demo -o wide
 ```
 
 Check the Deployment:
 
 ```bash
-kubectl get deployment nginx-demo
+kubectl get deployment nginx-demo -n pdb-demo
 ```
 
 Check the PDB:
 
 ```bash
-kubectl get pdb
+kubectl get pdb -n pdb-demo
 ```
 
 Check the nodes:
 
 ```bash
-kubectl get nodes
+kubectl get nodes -n pdb-demo
 ```
+
+![Verify Application Recovery](screenshots/part-2-pdb/18-Verify%20Application%20Recovery.png)
 
 Expected result:
 
@@ -1407,7 +1460,7 @@ The Deployment controller created a replacement Pod to maintain the desired repl
 **Step 1: Identify the replacement Pod**
 
 ```bash
-kubectl get pods -o wide
+kubectl get pods -n pdb-demo -o wide
 ```
 
 Find the newly created Pod and note its name.
@@ -1418,7 +1471,7 @@ Open a terminal and run:
 
 ```bash
 kubectl port-forward -n pdb-demo \
-  pod/<replacement-pod-name> 8082:80
+  pod/<replacement-pod-name> 8081:80
 ```
 
 Keep the terminal running.
@@ -1426,16 +1479,20 @@ Keep the terminal running.
 **Step 3: Open the application in your browser**
 
 ```text
-http://localhost:8082
+http://localhost:8081
 ```
+
+![Start a New Port-Forward Connection](screenshots/part-2-pdb/19-Start%20a%20new%20port-forward%20connection.png)
 
 The custom application page should load and display the replacement Pod's hostname.
 
 **Step 4: Verify the hostname from another terminal**
 
 ```bash
-curl http://localhost:8082/pod-info
+curl http://localhost:8081/pod-info
 ```
+
+![Verify the Hostname from Another Terminal](screenshots/part-2-pdb/20-Verify%20the%20hostname%20from%20another%20terminal.png)
 
 The command should return the replacement Pod's hostname.
 
