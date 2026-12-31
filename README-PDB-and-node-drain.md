@@ -671,7 +671,7 @@ kubectl get deployments -n pdb-demo
 kubectl get pods -n pdb-demo -o wide
 ```
 
-BBoth Pods should reach the `Running` state, with one Pod scheduled on each worker node.
+Both Pods should reach the `Running` state, with one Pod scheduled on each worker node.
 
 ![Apply the Deployment](screenshots/part-2-pdb/6-Apply%20the%20Deployment.png)
 
@@ -1349,9 +1349,7 @@ Our required Pod anti-affinity rule prevents the replacement from being schedule
 
 ### Reason 2: The Drained Worker Node
 
-The original worker node is still cordoned (SchedulingDisabled), so the scheduler cannot place new Pods on it.
-
-It is marked `SchedulingDisabled`, so the scheduler cannot place the replacement there.
+The original worker node is still cordoned (`SchedulingDisabled`), so the scheduler cannot place the replacement Pod there.
 
 This explains why the replacement remains Pending.
 
@@ -1389,7 +1387,7 @@ The replacement Pod is still Pending because:
 
 > What happens to the PDB after eviction?
 
-> Although maxUnavailable: 1 initially allowed one disruption, the budget does not automatically allow another eviction while the replacement Pod is unavailable.
+> Although `maxUnavailable: 1` initially allowed one disruption, Kubernetes recalculates the allowed disruptions based on the current health of the selected Pods. While the replacement Pod is unavailable, another eviction may not be permitted.
 
 > The PDB considers the current health of the selected Pods. Once the replacement becomes healthy and both replicas are available again, the allowed disruption count can return to 1.
 
