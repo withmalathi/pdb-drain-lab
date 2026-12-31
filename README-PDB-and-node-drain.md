@@ -496,13 +496,13 @@ The filenames become the ConfigMap keys:
 **Verify the ConfigMap:**
 
 ```bash
-kubectl get configmap pdb-demo-web
+kubectl get configmap pdb-demo-web -n pdb-demo
 ```
 
 Inspect its contents and keys:
 
 ```bash
-kubectl describe configmap pdb-demo-web
+kubectl describe configmap pdb-demo-web -n pdb-demo
 ```
 
 
@@ -983,6 +983,8 @@ Understand the two options:
 
 Do not use these options blindly on production workloads. Check workload and storage requirements first.
 
+> Note: The output below is an example from my lab. Your worker node name, Pod name and other generated values may differ.
+
 ## Identify and Cordon a Worker Node
 
 First, list the worker nodes and application Pods:
@@ -1013,6 +1015,12 @@ NODE="<paste-the-worker-node-name-here>"
 echo "$NODE"
 ```
 
+Example:
+
+```text
+NODE="ip-172-31-34-239.us-west-2.compute.internal"
+```
+
 Check that the printed name is the worker node you intend to drain.
 
 Cordon the selected node:
@@ -1038,7 +1046,7 @@ Remember: cordon does not terminate existing Pods. It only prevents new Pods fro
 Now attempt to drain the same node:
 
 ```bash
-kubectl drain ip-172-31-34-239.us-west-2.compute.internal \
+kubectl drain "$NODE" \
   --ignore-daemonsets \
   --delete-emptydir-data \
   --timeout=30s
@@ -1236,7 +1244,7 @@ The node is still cordoned from our earlier attempt.
 Now run the drain command again:
 
 ```bash
-kubectl drain ip-172-31-34-239.us-west-2.compute.internal \
+kubectl drain "$NODE" \
   --ignore-daemonsets \
   --delete-emptydir-data \
   --timeout=30s
@@ -1313,7 +1321,7 @@ Look for the Pod in the `Pending` state.
 Inspect it:
 
 ```bash
-kubectl describe pod <replacement-pod-name>
+kubectl describe pod <replacement-pod-name> -n pdb-demo
 ```
 
 Replace `<replacement-pod-name>` with the actual name of the Pending Pod.
@@ -1367,18 +1375,18 @@ kubectl uncordon "$NODE"
 Verify:
 
 ```bash
-kubectl get nodes
+kubectl get pods -n pdb-demo -o wide
 ```
 
-```bash
-kubectl get pods -n pdb-demo -o wide
-
+```text
 NAME                          READY   STATUS    RESTARTS   AGE     IP            NODE                                         NOMINATED NODE   READINESS GATES
 nginx-demo-67bb678998-2mx97   0/1     Pending   0          16m     <none>        <none>                                       <none>           <none>
 nginx-demo-67bb678998-7jdll   1/1     Running   0          4h53m   172.31.20.6   ip-172-31-28-66.us-west-2.compute.internal   <none>           <none>
 ```
 ```bash
 kubectl get nodes
+```
+```text
 NAME                                          STATUS                     ROLES    AGE   VERSION
 ip-172-31-28-66.us-west-2.compute.internal    Ready                      <none>   12h   v1.37.4-eks-8332631
 ip-172-31-34-239.us-west-2.compute.internal   Ready,SchedulingDisabled   <none>   12h   v1.37.4-eks-8332631
@@ -1391,12 +1399,16 @@ node/ip-172-31-34-239.us-west-2.compute.internal uncordoned
 
 ```bash
 kubectl get pods -n pdb-demo -o wide -w
+```
+```text
 NAME                          READY   STATUS    RESTARTS   AGE     IP              NODE                                          NOMINATED NODE   READINESS GATES
 nginx-demo-67bb678998-2mx97   1/1     Running   0          17m     172.31.41.135   ip-172-31-34-239.us-west-2.compute.internal   <none>           <none>
 nginx-demo-67bb678998-7jdll   1/1     Running   0          4h54m   172.31.20.6     ip-172-31-28-66.us-west-2.compute.internal    <none>           <none>
 ```
 ```bash
 kubectl get nodes
+```
+```text
 NAME                                          STATUS   ROLES    AGE   VERSION
 ip-172-31-28-66.us-west-2.compute.internal    Ready    <none>   12h   v1.37.4-eks-8332631
 ip-172-31-34-239.us-west-2.compute.internal   Ready    <none>   12h   v1.37.4-eks-8332631
@@ -1439,7 +1451,7 @@ kubectl get pdb -n pdb-demo
 Check the nodes:
 
 ```bash
-kubectl get nodes -n pdb-demo
+kubectl get nodes
 ```
 
 ![Verify Application Recovery](screenshots/part-2-pdb/18-Verify%20Application%20Recovery.png)
