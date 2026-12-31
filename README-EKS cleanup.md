@@ -1,44 +1,43 @@
 # Cleaning Up an Amazon EKS Cluster and Its AWS Resources
+
 ## Complete Hands-on Guide
 
 ## Introduction
 
-Creating an Amazon EKS cluster is only one part of working with Kubernetes on AWS.
+Creating an Amazon EKS cluster is only one part of working with Kubernetes on AWS. Once a lab is complete, we also need to understand how to clean up the resources created for it.
 
-When a lab is complete, we also need to understand how to clean up the resources created for it.
+Deleting an EKS cluster does not automatically remove every AWS resource associated with the lab. IAM roles, instance profiles, OIDC providers, networking resources, storage volumes and other supporting resources may need separate inspection and cleanup.
 
-Deleting an EKS cluster does not automatically mean every AWS resource associated with the lab has been removed. IAM roles, instance profiles, OIDC providers, networking resources, storage volumes and other resources may need separate inspection and cleanup.
-
-In this guide, we'll clean up the infrastructure created for our **Kubernetes PodDisruptionBudget (PDB) and Node Drain lab**.
+In this guide, we'll clean up the infrastructure used for our **Kubernetes PodDisruptionBudget (PDB) and Node Drain lab**.
 
 We'll follow the actual cleanup progress, including the IAM permission issue we encountered and the resources that still need verification.
 
-Our approach will be:
+Our approach is:
 
 1. Understand the architecture.
-2. Identify which resources belong to this lab.
-3. Inspect before deleting.
-4. Delete resources in dependency order.
-5. Verify every deletion.
+2. Identify the resources belonging to this lab.
+3. Inspect resources before deleting them.
+4. Delete resources in a safe order.
+5. Verify each deletion.
 6. Confirm that unrelated resources are preserved.
 
-**The rule throughout this guide is: Inspect first. Delete second. Verify third.**
+**Our rule throughout this guide: Inspect first. Delete second. Verify third.**
 
 ---
 
-# Part 1 — Understand what we are cleaning up
+# Part 1 — Understand What We Are Cleaning Up
 
 Before deleting anything, let's understand what our EKS lab contains.
 
-## 1.1 Our lab architecture
+## 1.1 Understand the lab architecture
 
-Think of the EKS cluster as a group of connected components.
+Think of an EKS cluster as a group of connected components.
 
-- EKS provides the managed Kubernetes control plane.
-- EC2 instances provide worker-node capacity.
-- IAM roles provide permissions to EKS and the worker nodes.
-- An instance profile allows EC2 to use its IAM role.
-- VPC networking allows the components to communicate.
+- **Amazon EKS** provides the managed Kubernetes control plane.
+- **Amazon EC2** provides the worker-node compute capacity.
+- **IAM roles** provide permissions to EKS and the worker nodes.
+- **An instance profile** allows an EC2 instance to use an IAM role.
+- **VPC networking** allows the components to communicate.
 
 Our simplified architecture:
 
@@ -48,7 +47,7 @@ Our simplified architecture:
                        AWS REGION
                          us-west-2
                             |
-                         IAM
+                           IAM
                   ---------------------
                   |                   |
             Cluster Role          Node Role
@@ -69,11 +68,11 @@ Our simplified architecture:
                                  NGINX
 ```
 
-This diagram shows why deleting only the EKS cluster is not necessarily enough.
+This diagram helps us understand why deleting only the EKS cluster may not be enough.
 
 Some supporting resources are managed separately by other AWS services.
 
-## 1.2 Resources created or used by our lab
+## 1.2 Identify the resources used by our lab
 
 | Resource | Recorded name or value |
 |---|---|
@@ -90,7 +89,7 @@ Some supporting resources are managed separately by other AWS services.
 
 The cluster had two managed worker nodes.
 
-Inside Kubernetes, we deployed an NGINX application and experimented with:
+Inside Kubernetes, we deployed an NGINX application and practised:
 
 - PodDisruptionBudgets.
 - Node cordon and drain.
@@ -99,9 +98,9 @@ Inside Kubernetes, we deployed an NGINX application and experimented with:
 - Replacement Pod scheduling.
 - Application recovery.
 
-## 1.3 What must be preserved?
+## 1.3 Understand what must be preserved
 
-Not everything in the AWS account belongs to this lab.
+Not every resource in the AWS account belongs to this lab.
 
 We must preserve:
 
@@ -109,15 +108,15 @@ We must preserve:
 - The Ansible EC2 instance.
 - The existing Minikube environment.
 - Other AWS resources belonging to separate projects.
-- Shared VPC and networking resources unless their ownership and dependencies are fully verified.
+- Shared VPC and networking resources unless their ownership and dependencies have been fully verified.
 
 **Important:** We are cleaning up `pdb-drain-lab`, not resetting the entire AWS account.
 
 ## 1.4 Understand the cleanup order
 
-The resources have dependencies. That means one resource may need another resource to exist while it is being used.
+AWS resources can depend on one another. For example, an EC2 instance may use an instance profile, and that instance profile may contain an IAM role.
 
-Our cleanup order is:
+Our simplified cleanup order is:
 
 ```text
 Kubernetes namespace
@@ -144,11 +143,11 @@ OIDC provider and temporary IAM policy
 Inspect remaining AWS resources
 ```
 
-This is a simplified dependency view. Some resources can be inspected independently, but the order helps avoid deleting something that is still in use.
+Some resources can be inspected independently. The important thing is to check dependencies before removing anything.
 
 ---
 
-# Part 2 — Understand our cleanup progress
+# Part 2 — Understand Our Cleanup Progress
 
 We should not repeat operations that have already been completed.
 
@@ -172,9 +171,15 @@ Based on the cleanup record:
 
 The remaining steps begin with verification, not deletion.
 
+A useful habit is to distinguish between three states:
+
+- **Completed:** We have confirmation that the operation finished.
+- **Reported:** The cleanup record says it happened, but we should retain or repeat a final verification.
+- **Needs inspection:** We do not yet have enough evidence to delete the resource.
+
 ---
 
-# Part 3 — Prepare the AWS CLI environment
+# Part 3 — Prepare the AWS CLI Environment
 
 Before interacting with AWS, confirm which identity our terminal is using.
 
@@ -182,7 +187,7 @@ An AWS CLI profile is a local configuration that tells the AWS CLI which credent
 
 It is not an AWS resource like an IAM role or an EKS cluster.
 
-## 3.1 Select the correct profile
+## 3.1 Select the correct profile and Region
 
 For this cleanup, use:
 
@@ -206,7 +211,8 @@ Check that `eks-lab` is listed.
 ## 3.3 Check the current AWS identity
 
 ```bash
-aws sts get-caller-identity --profile "$AWS_PROFILE"
+aws sts get-caller-identity \
+  --profile "$AWS_PROFILE"
 ```
 
 This returns information about:
@@ -225,14 +231,15 @@ Example structure:
 }
 ```
 
-The values above are illustrative, not the actual account details.
+These values are illustrative, not the actual account details.
 
 **Stop if the account or identity is unexpected.**
 
 ## 3.4 Verify the selected Region
 
 ```bash
-aws configure get region --profile "$AWS_PROFILE"
+aws configure get region \
+  --profile "$AWS_PROFILE"
 ```
 
 Our cleanup Region is:
@@ -245,7 +252,7 @@ For clarity, we'll explicitly pass the profile and Region in the AWS commands th
 
 ---
 
-# Part 4 — Clean up Kubernetes resources
+# Part 4 — Clean Up Kubernetes Resources
 
 Kubernetes resources and AWS infrastructure are two different layers.
 
@@ -287,13 +294,27 @@ This is important because your machine may have both Minikube and EKS contexts.
 
 Do not assume that the current context is the one you intend to use.
 
+If you need to switch to the EKS context, first identify its exact name:
+
+```bash
+kubectl config get-contexts
+```
+
+Then select the correct context:
+
+```bash
+kubectl config use-context <your-eks-context-name>
+```
+
+Replace the placeholder with the actual context name.
+
 ## 4.3 Inspect the namespace
 
 ```bash
 kubectl get all -n pdb-demo
 ```
 
-Check the PDB:
+Check the PDB separately:
 
 ```bash
 kubectl get pdb -n pdb-demo
@@ -327,7 +348,7 @@ This confirms that the namespace is no longer present.
 
 ---
 
-# Part 5 — Verify the EKS cluster and managed node group
+# Part 5 — Verify the EKS Cluster and Managed Node Group
 
 Before deleting AWS infrastructure, inspect the cluster and node group.
 
@@ -345,7 +366,7 @@ Amazon EKS
                             +---- Worker EC2 2
 ```
 
-The node group manages the worker nodes. We delete the node group before deleting the cluster.
+The node group manages the worker nodes. We delete the node group before deleting the EKS cluster.
 
 ## 5.2 Check the cluster
 
@@ -380,11 +401,13 @@ Our recorded node group was:
 pdb-drain-workers
 ```
 
-If the cluster is already absent, this command will not return its node groups. Do not try to delete a node group that has already disappeared.
+If the cluster is already absent, this command will not return its node groups.
+
+Do not try to delete a node group that has already disappeared.
 
 ---
 
-# Part 6 — Understand and resolve the IAM permission issue
+# Part 6 — Understand and Resolve the IAM Permission Issue
 
 During our actual cleanup, we encountered an IAM permission problem.
 
@@ -497,11 +520,11 @@ The recorded policy document was:
 
 Replace `ACCOUNT_ID` with the actual account ID when preparing the policy.
 
-**IAM permission note:** This is the policy structure recorded during the lab, not a guarantee that every statement will pass IAM validation. In particular, list actions can require `Resource: "*"`. Check the current EKS IAM action/resource documentation and the actual authorization error before applying a policy.
+**Important IAM note:** This is the policy structure recorded during the lab, not a guarantee that every statement will pass IAM validation. Some actions may require a different resource scope. In particular, check the supported resource types for `eks:ListNodegroups` in the current Amazon EKS service authorization reference before applying the policy.
 
 ## 6.5 Update the existing inline policy
 
-The original command used:
+The command used was:
 
 ```bash
 aws iam put-user-policy \
@@ -534,7 +557,7 @@ Then retry the EKS inspection commands from Part 5, if the cluster still exists.
 
 ---
 
-# Part 7 — Delete the managed node group
+# Part 7 — Delete the Managed Node Group
 
 The managed node group contains the EC2 worker nodes that provide Kubernetes workload capacity.
 
@@ -556,7 +579,7 @@ AWS returns an update ID.
 
 An update ID means AWS accepted the deletion request. It does not mean deletion has finished.
 
-## 7.2 Watch the deletion
+## 7.2 Monitor the deletion
 
 ```bash
 aws eks describe-nodegroup \
@@ -573,7 +596,7 @@ During deletion, the status may be:
 "DELETING"
 ```
 
-Repeat the check until AWS reports:
+Continue checking until AWS reports:
 
 ```text
 ResourceNotFoundException
@@ -581,7 +604,7 @@ ResourceNotFoundException
 
 This indicates that the node group can no longer be found.
 
-## 7.3 What changed?
+## 7.3 Understand what changed
 
 Before deletion:
 
@@ -609,7 +632,7 @@ Do not repeat the deletion if it is already absent.
 
 ---
 
-# Part 8 — Delete the EKS cluster
+# Part 8 — Delete the EKS Cluster
 
 Once the managed node group has disappeared, we can delete the EKS cluster.
 
@@ -668,7 +691,7 @@ The recorded cleanup reports that the cluster was deleted. Retain this final ver
 
 ---
 
-# Part 9 — Inspect and delete the node instance profile
+# Part 9 — Inspect and Delete the Node Instance Profile
 
 An IAM instance profile is a container that allows an EC2 instance to receive permissions through an IAM role.
 
@@ -717,7 +740,7 @@ aws iam list-instance-profiles-for-role \
 
 ## 9.4 Check EC2 associations
 
-Inspect EC2 instances and their IAM instance profiles.
+Inspect EC2 instances and their IAM instance profiles:
 
 ```bash
 aws ec2 describe-instances \
@@ -751,7 +774,7 @@ aws iam delete-instance-profile \
   --profile "$AWS_PROFILE"
 ```
 
-## 9.7 Verify
+## 9.7 Verify deletion
 
 ```bash
 aws iam get-instance-profile \
@@ -769,7 +792,7 @@ Our cleanup record reports that the instance profile was deleted.
 
 ---
 
-# Part 10 — Inspect and detach policies from the IAM roles
+# Part 10 — Inspect and Detach Policies from the IAM Roles
 
 Our EKS lab used two IAM roles.
 
@@ -800,6 +823,8 @@ AmazonEKSLoadBalancingPolicy
 
 Detach a policy only if it is actually attached and the role is confirmed to belong exclusively to this lab.
 
+For example:
+
 ```bash
 aws iam detach-role-policy \
   --role-name pdb-drain-lab-cluster-role \
@@ -807,33 +832,7 @@ aws iam detach-role-policy \
   --profile "$AWS_PROFILE"
 ```
 
-```bash
-aws iam detach-role-policy \
-  --role-name pdb-drain-lab-cluster-role \
-  --policy-arn arn:aws:iam::aws:policy/AmazonEKSBlockStoragePolicyV2 \
-  --profile "$AWS_PROFILE"
-```
-
-```bash
-aws iam detach-role-policy \
-  --role-name pdb-drain-lab-cluster-role \
-  --policy-arn arn:aws:iam::aws:policy/AmazonEKSNetworkingPolicy \
-  --profile "$AWS_PROFILE"
-```
-
-```bash
-aws iam detach-role-policy \
-  --role-name pdb-drain-lab-cluster-role \
-  --policy-arn arn:aws:iam::aws:policy/AmazonEKSComputePolicy \
-  --profile "$AWS_PROFILE"
-```
-
-```bash
-aws iam detach-role-policy \
-  --role-name pdb-drain-lab-cluster-role \
-  --policy-arn arn:aws:iam::aws:policy/AmazonEKSLoadBalancingPolicy \
-  --profile "$AWS_PROFILE"
-```
+Use the same pattern for each remaining attached policy, with its exact policy ARN.
 
 ## 10.2 Inspect the node role
 
@@ -926,7 +925,7 @@ If inline policies remain, inspect their contents and dependencies before removi
 
 ---
 
-# Part 11 — Verify and delete the lab-specific IAM roles
+# Part 11 — Verify and Delete the Lab-Specific IAM Roles
 
 The recorded cleanup commands attempted to delete the roles, but the available cleanup record did not include confirmation of successful deletion.
 
@@ -1004,7 +1003,7 @@ Do not treat a previously issued deletion command as proof that deletion succeed
 
 ---
 
-# Part 12 — Inspect the EKS OIDC provider
+# Part 12 — Inspect the EKS OIDC Provider
 
 EKS can use an IAM OIDC identity provider to allow Kubernetes service accounts to assume IAM roles.
 
@@ -1061,7 +1060,7 @@ Only remove it after confirming that no other workload depends on it.
 
 ---
 
-# Part 13 — Remove the temporary IAM cleanup policy
+# Part 13 — Remove the Temporary IAM Cleanup Policy
 
 During the cleanup, we updated the existing inline policy:
 
@@ -1122,13 +1121,13 @@ The profile is local configuration. It is not the EKS cluster or an IAM role.
 
 ---
 
-# Part 14 — Inspect remaining AWS resources
+# Part 14 — Inspect Remaining AWS Resources
 
 Even after deleting the EKS cluster and managed node group, other AWS resources may remain.
 
 We must inspect them before deciding whether they can be removed.
 
-## 14.1 EC2 instances
+## 14.1 Inspect EC2 instances
 
 List instances:
 
@@ -1143,7 +1142,7 @@ Look for instances belonging to the EKS lab.
 
 **Do not terminate the Ansible EC2 instance or instances belonging to other projects.**
 
-## 14.2 NAT Gateways
+## 14.2 Inspect NAT Gateways
 
 A NAT Gateway allows resources in a private subnet to initiate outbound internet connections.
 
@@ -1160,7 +1159,7 @@ aws ec2 describe-nat-gateways \
 
 Check the associated subnet, route tables and dependent resources before considering deletion.
 
-## 14.3 Load balancers
+## 14.3 Inspect load balancers
 
 Inspect Application and Network Load Balancers:
 
@@ -1180,7 +1179,7 @@ aws elb describe-load-balancers \
 
 Only remove load balancers confirmed to belong to this lab.
 
-## 14.4 EBS volumes
+## 14.4 Inspect EBS volumes
 
 EBS volumes provide persistent block storage to EC2 instances.
 
@@ -1199,7 +1198,7 @@ An unattached volume can continue generating storage charges.
 
 Do not delete a volume until its ownership and data requirements have been checked.
 
-## 14.5 Network interfaces
+## 14.5 Inspect network interfaces
 
 A network interface connects an AWS resource to a VPC.
 
@@ -1222,7 +1221,7 @@ Check:
 
 Some network interfaces are managed by AWS services and cannot be safely removed independently.
 
-## 14.6 Security groups
+## 14.6 Inspect security groups
 
 Security groups act as virtual firewalls for network interfaces.
 
@@ -1239,7 +1238,7 @@ Do not delete a security group merely because its name contains `eks`.
 
 Check whether other network interfaces or resources still depend on it.
 
-## 14.7 VPCs and subnets
+## 14.7 Inspect VPCs and subnets
 
 Our original EKS lab used an existing default VPC:
 
@@ -1274,7 +1273,7 @@ Only consider deleting a network resource when its ownership, dependencies and p
 
 ---
 
-# Part 15 — Final verification
+# Part 15 — Final Verification
 
 Cleanup is not complete just because the EKS cluster has disappeared.
 
@@ -1321,7 +1320,7 @@ We need to verify each layer.
 
 ---
 
-# Part 16 — What we learned
+# Part 16 — What We Learned
 
 This cleanup exercise taught us that an EKS cluster is not a single resource.
 
@@ -1359,13 +1358,13 @@ We should understand what a resource does, what depends on it and who owns it be
 
 ---
 
-## Our learning approach
+## Our Learning Approach
 
 For every new DevOps and Cloud topic, we'll make visualization part of the learning process.
 
 - **Architecture first:** Understand the complete picture before running commands.
 - **Component connections:** See how resources communicate.
-- **Before and after diagrams:** Understand what changes when a command runs.
+- **Before-and-after diagrams:** Understand what changes when a command runs.
 - **Live observation:** Watch actual resource states change.
 - **Configuration editing:** Open YAML and configuration files, understand them, edit them and apply them.
 - **Explain the outcome:** Connect terminal output back to the architecture.
