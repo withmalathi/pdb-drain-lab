@@ -389,7 +389,7 @@ kubectl config set-context --current --namespace=pdb-demo
 
 This tells `kubectl` to use `pdb-demo` by default when running commands in the current context.
 
-We will not need to specify `-n pdb-demo` with every command.
+Although we have set `pdb-demo` as the current namespace, we will explicitly use `-n pdb-demo` in our namespaced commands. This makes the commands easier to follow and reproduce, regardless of the reader's current namespace.
 
 **Verify the current namespace:**
 
@@ -483,7 +483,8 @@ Run the following command from the project directory:
 ```bash
 kubectl create configmap pdb-demo-web \
   --from-file=app/index.html \
-  --from-file=app/default.conf
+  --from-file=app/default.conf \
+  -n pdb-demo
 ```
 
 The command creates a ConfigMap named `pdb-demo-web`.
@@ -512,7 +513,7 @@ Confirm that both `index.html` and `default.conf` appear.
 ![Verify the ConfigMap](screenshots/part-2-pdb/4-Verify%20the%20ConfigMap.png)
 
 
-Check that the final Deployment can use this ConfigMap.
+Before applying the Deployment, let's validate that the YAML manifest is correctly structured.
 ```bash
 kubectl apply --dry-run=client -f nginx-deployment.yaml
 ```
@@ -520,7 +521,7 @@ kubectl apply --dry-run=client -f nginx-deployment.yaml
 ![Validate the Final Deployment Manifest](screenshots/part-2-pdb/5-final%20Deployment%20can%20use%20this%20ConfigMap.png)
 
 
-If you have already created this ConfigMap, verify it with `kubectl get configmap pdb-demo-web` instead of running the create command again.
+If you have already created this ConfigMap, verify it with `kubectl get configmap pdb-demo-web -n pdb-demo` instead of running the create command again.
 
 The ConfigMap must exist before we create the Deployment because the Deployment references it through a volume.
 
@@ -670,7 +671,7 @@ kubectl get deployments -n pdb-demo
 kubectl get pods -n pdb-demo -o wide
 ```
 
-Both Pods should reach the `Running` state,with one Pod scheduled on each worker node.
+BBoth Pods should reach the `Running` state, with one Pod scheduled on each worker node.
 
 ![Apply the Deployment](screenshots/part-2-pdb/6-Apply%20the%20Deployment.png)
 
@@ -1136,13 +1137,13 @@ The PDB prevented the voluntary eviction.
 Check the PDB:
 
 ```bash
-kubectl get pdb
+kubectl get pdb -n pdb-demo
 ```
 
 Inspect its details:
 
 ```bash
-kubectl describe pdb nginx-pdb
+kubectl describe pdb nginx-pdb -n pdb-demo
 ```
 
 Pay attention to:
@@ -1217,13 +1218,13 @@ kubectl apply -f nginx-pdb.yaml
 Verify:
 
 ```bash
-kubectl get pdb
+kubectl get pdb -n pdb-demo
 ```
 
 Inspect:
 
 ```bash
-kubectl describe pdb nginx-pdb
+kubectl describe pdb nginx-pdb -n pdb-demo
 ```
 
 ![Change the PDB to maxUnavailable: 1](screenshots/part-2-pdb/9-7-change-the-pdb-to-maxunavailable-1.png)
@@ -1348,7 +1349,7 @@ Our required Pod anti-affinity rule prevents the replacement from being schedule
 
 ### Reason 2: The Drained Worker Node
 
-The original worker node is still cordoned.
+The original worker node is still cordoned (SchedulingDisabled), so the scheduler cannot place new Pods on it.
 
 It is marked `SchedulingDisabled`, so the scheduler cannot place the replacement there.
 
@@ -1364,15 +1365,11 @@ The PDB allowed the eviction, but the scheduler could not find a suitable node.
 
 ## Uncordon the Drained Worker Node
 
-We want to make the original worker node schedulable again.
+Before uncordoning the worker node, let's check the current state of the Pods and nodes.
+
+### Check the Pods
 
 Run:
-
-```bash
-kubectl uncordon "$NODE"
-```
-
-Verify:
 
 ```bash
 kubectl get pods -n pdb-demo -o wide
@@ -1383,50 +1380,98 @@ NAME                          READY   STATUS    RESTARTS   AGE     IP           
 nginx-demo-67bb678998-2mx97   0/1     Pending   0          16m     <none>        <none>                                       <none>           <none>
 nginx-demo-67bb678998-7jdll   1/1     Running   0          4h53m   172.31.20.6   ip-172-31-28-66.us-west-2.compute.internal   <none>           <none>
 ```
+
+The replacement Pod is still Pending because:
+
+- The other worker node already has an NGINX Pod.
+- Required Pod anti-affinity prevents both NGINX Pods from running on the same worker node.
+- The original worker node is still cordoned, so the scheduler cannot place the replacement Pod there.
+
+> What happens to the PDB after eviction?
+
+> Although maxUnavailable: 1 initially allowed one disruption, the budget does not automatically allow another eviction while the replacement Pod is unavailable.
+
+> The PDB considers the current health of the selected Pods. Once the replacement becomes healthy and both replicas are available again, the allowed disruption count can return to 1.
+
+### Check the Node Status
+
+Run:
+
 ```bash
 kubectl get nodes
 ```
+
 ```text
 NAME                                          STATUS                     ROLES    AGE   VERSION
 ip-172-31-28-66.us-west-2.compute.internal    Ready                      <none>   12h   v1.37.4-eks-8332631
 ip-172-31-34-239.us-west-2.compute.internal   Ready,SchedulingDisabled   <none>   12h   v1.37.4-eks-8332631
 ```
 
+Notice that the original worker node shows `SchedulingDisabled`. This means it is not accepting new Pods.
+
+### Uncordon the Worker Node
+
+Now, make the original worker node schedulable again.
+
+Run:
+
 ```bash
-kubectl uncordon ip-172-31-34-239.us-west-2.compute.internal
+kubectl uncordon "$NODE"
+```
+
+Example output:
+
+```text
 node/ip-172-31-34-239.us-west-2.compute.internal uncordoned
 ```
+
+### Verify Pod Scheduling
+
+Watch the Pods:
 
 ```bash
 kubectl get pods -n pdb-demo -o wide -w
 ```
+
+After a short time, the replacement Pod should reach the `Running` state.
+
 ```text
 NAME                          READY   STATUS    RESTARTS   AGE     IP              NODE                                          NOMINATED NODE   READINESS GATES
 nginx-demo-67bb678998-2mx97   1/1     Running   0          17m     172.31.41.135   ip-172-31-34-239.us-west-2.compute.internal   <none>           <none>
 nginx-demo-67bb678998-7jdll   1/1     Running   0          4h54m   172.31.20.6     ip-172-31-28-66.us-west-2.compute.internal    <none>           <none>
 ```
+
+Both NGINX Pods are now Running on separate worker nodes.
+
+Press `Ctrl+C` to stop watching the Pods.
+
+### Verify Node Status Again
+
+Run:
+
 ```bash
 kubectl get nodes
 ```
+
 ```text
 NAME                                          STATUS   ROLES    AGE   VERSION
 ip-172-31-28-66.us-west-2.compute.internal    Ready    <none>   12h   v1.37.4-eks-8332631
 ip-172-31-34-239.us-west-2.compute.internal   Ready    <none>   12h   v1.37.4-eks-8332631
 ```
 
-![Uncordon the Drained Worker Node](screenshots/part-2-pdb/17-Uncordon%20the%20Drained%20Worker%20Node.png)
-
 The drained node should now show `Ready` in the STATUS column, without `SchedulingDisabled`.
+
+![Uncordon the Drained Worker Node](screenshots/part-2-pdb/17-Uncordon%20the%20Drained%20Worker%20Node.png)
 
 ### What Does Uncordon Actually Do?
 
-Uncordon makes a node eligible for new scheduling again.
+Uncordon makes a node eligible for new Pod scheduling again.
 
 It does not directly start a Pending Pod or move existing Pods.
 
 The scheduler can now consider this node when placing the replacement Pod.
 
-In our lab, the replacement can be scheduled on this node because it no longer conflicts with the other NGINX Pod's hostname.
+In our lab, the replacement Pod can be scheduled on this node because it no longer conflicts with the other NGINX Pod's hostname.
 
 ## Verify Application Recovery
 
